@@ -115,7 +115,7 @@
       shapes: [box([67, 40, 0], [2, 22, 48], C.body), box([46, 41, 28.5], [40, 2, 9], C.body), box([46, 41, -28.5], [40, 2, 9], C.body)] },
 
     // ---------- stock parts that come out ----------
-    { id: 's-engine', name: 'Original 4.0L inline six', system: 'Engine', stock: true, removedBy: 'c9', pull: [25, 45, 0], steps: ['c3', 'c4', 'c5', 'c9'],
+    { id: 's-engine', name: 'Original 4.0L (242 cu in) inline six', system: 'Engine', stock: true, removedBy: 'c9', pull: [25, 45, 0], steps: ['c3', 'c4', 'c5', 'c9'],
       about: 'Long and narrow, with intake and exhaust both on the driver side. Sell it complete; these engines have a following.',
       shapes: [box([42, 33, 0], [30, 18, 10], C.stock), box([42, 44.5, 0], [29, 5, 8], C.stock), box([42, 37, -7.5], [24, 8, 5], C.alu),
         box([33.5, 20.5, 0], [13, 7, 9], C.frame), box([48.5, 22.5, 0], [17, 3, 9], C.frame), box([58.5, 33, 0], [3, 14, 16], C.alu)],

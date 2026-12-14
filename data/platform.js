@@ -28,7 +28,7 @@
     },
     defaultProfile: {
       vehicle: {
-        year: 1998, model: 'Wrangler TJ Sport', engine: '4.0L inline six', transmission: 'ax15', transferCase: 'np231',
+        year: 1998, model: 'Wrangler TJ Sport', engine: '4.0L (242 cu in) inline six', transmission: 'ax15', transferCase: 'np231',
         frontAxle: 'dana30', rearAxle: 'dana35', axleRatio: 3.07, tireDiameter: 31,
         liftInches: 2, odometer: 150000, hasAC: true, emissions: 'none',
         mods: { sye: false, cvRearShaft: false, swapRadiator: false, electricFan: false }
