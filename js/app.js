@@ -1,0 +1,426 @@
+/* Shadetree interface. All rules and maths live in engine.js; this file only draws and saves. */
+(function () {
+  'use strict';
+  var E = window.Shadetree, D = window.SwapData;
+  var KEY = 'shadetree.v1';
+  var TABS = [['garage', 'Garage'], ['vehicle', 'Vehicle'], ['compat', 'Compatibility'], ['plan', 'Plan'], ['parts', 'Parts'],
+    ['wear', 'Reuse or replace'], ['issues', 'Issues'], ['data', 'Data check']];
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function fresh() { return { profile: clone(D.defaultProfile), done: {}, fasteners: {}, checks: {}, bom: {}, wear: {} }; }
+  function load() {
+    try {
+      var s = JSON.parse(localStorage.getItem(KEY));
+      if (s && s.profile && s.profile.vehicle && s.profile.donor && s.profile.build) return Object.assign(fresh(), s);
+    } catch (e) { /* fall through to a fresh project */ }
+    return fresh();
+  }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ } }
+
+  var state = load();
+  var ui = { tab: 'garage', open: {}, errors: {} };
+  var fromHash = location.hash.replace('#', '');
+  if (TABS.some(function (t) { return t[0] === fromHash; })) ui.tab = fromHash;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function ctx() { return E.buildContext(state.profile, D); }
+  function badge(cls, text) { return '<span class="badge ' + esc(cls) + '">' + esc(text || cls) + '</span>'; }
+  function num(n) { return n == null ? '-' : Number(n).toLocaleString(); }
+
+  // ---------- garage ----------
+  function field(label, path, type, opts) {
+    var v = path.split('.').reduce(function (o, k) { return o[k]; }, state.profile);
+    if (type === 'check') {
+      return '<div class="field check"><label><input type="checkbox" data-path="' + path + '"' + (v ? ' checked' : '') + '> ' + esc(label) + '</label></div>';
+    }
+    var input;
+    if (type === 'select') {
+      input = '<select data-path="' + path + '">' + Object.keys(opts).map(function (k) {
+        return '<option value="' + esc(k) + '"' + (k === String(v) ? ' selected' : '') + '>' + esc(opts[k]) + '</option>';
+      }).join('') + '</select>';
+    } else {
+      input = '<input type="number" step="any" data-path="' + path + '" data-num="1" value="' + esc(v) + '">';
+    }
+    return '<div class="field"><label>' + esc(label) + '</label>' + input + '</div>';
+  }
+
+  function transOptions() {
+    var o = {};
+    Object.keys(D.transmissions).forEach(function (k) { o[k] = D.transmissions[k].name; });
+    return o;
+  }
+
+  function renderGarage() {
+    return '<p class="lead">Describe the Jeep as it sits today and the engine going in. Everything else in the app is worked out from this page. These starting values are assumptions; change them to match the real vehicle.</p>' +
+      '<h2>The Jeep</h2><div class="card"><div class="grid">' +
+      field('Model year', 'vehicle.year') + field('Odometer (miles)', 'vehicle.odometer') +
+      field('Rear axle', 'vehicle.rearAxle', 'select', D.labels.rearAxle) + field('Axle gear ratio', 'vehicle.axleRatio') +
+      field('Tire diameter (inches)', 'vehicle.tireDiameter') + field('Suspension lift (inches)', 'vehicle.liftInches') +
+      field('Emissions rules where it is registered', 'vehicle.emissions', 'select', D.labels.emissions) +
+      field('Has air conditioning', 'vehicle.hasAC', 'check') +
+      '</div><h3>Already done to it</h3><div class="grid">' +
+      field('Slip-yoke eliminator', 'vehicle.mods.sye', 'check') + field('Double-cardan rear driveshaft', 'vehicle.mods.cvRearShaft', 'check') +
+      field('V8 swap radiator', 'vehicle.mods.swapRadiator', 'check') + field('Electric fan', 'vehicle.mods.electricFan', 'check') +
+      '</div></div>' +
+      '<h2>The donor engine</h2><div class="card"><p>' + esc(D.engines[state.profile.donor.engine].name) + '</p><div class="grid">' +
+      field('Donor truck model year', 'donor.year') + field('Donor mileage', 'donor.mileage') +
+      field('Comes with harness, computer and accessories', 'donor.complete', 'check') +
+      '</div></div>' +
+      '<h2>Build choices</h2><div class="card"><div class="grid">' +
+      field('Transmission', 'build.transmission', 'select', transOptions()) +
+      field('Gauges', 'build.gauges', 'select', D.labels.gauges) +
+      '</div></div>';
+  }
+
+  // ---------- compatibility ----------
+  function tile(k, v, s) { return '<div class="tile"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + esc(s || '') + '</div></div>'; }
+
+  function renderCompat() {
+    var c = ctx(), res = E.evaluateRules(c, D.rules), v = E.verdict(res);
+    var throttle = { cable: 'Cable', dbw: 'Electronic', unknown: 'Unknown' }[c.calc.throttle];
+    var html = '<div class="card verdict' + (v.feasible ? '' : ' no') + '"><strong>' +
+      (v.feasible ? 'This swap can be done.' : 'Not workable as configured.') + '</strong><br>' +
+      v.blockers + ' blocking, ' + v.required + ' required changes, ' + v.warnings + ' warnings, ' + v.open + ' open questions still to research.</div>';
+    html += '<div class="tiles">' +
+      tile('Cruise at 65 mph', num(c.calc.rpm65) + ' rpm', 'Was ' + num(c.calc.rpm65Stock) + ' rpm. Calculated.') +
+      tile('Crawl ratio', c.calc.crawl + ' : 1', 'Was ' + c.calc.crawlStock + ' : 1. Calculated.') +
+      tile('Donor throttle', throttle, 'Typical for the donor year. Confirm on the engine.') +
+      tile('Donor computer', c.calc.pcm, 'Typical for the donor year.') + '</div>';
+    var systems = [];
+    res.forEach(function (r) { if (systems.indexOf(r.system) === -1) systems.push(r.system); });
+    systems.forEach(function (sys) {
+      html += '<h2>' + esc(sys) + '</h2><div class="card">';
+      res.filter(function (r) { return r.system === sys; }).forEach(function (r) {
+        html += '<div class="rule' + (r.satisfied ? ' sat' : '') + '">' +
+          (r.satisfied ? badge('covered', 'already covered') : badge(r.severity, r.severity === 'open' ? 'open question' : r.severity)) +
+          '<strong>' + esc(r.title) + '</strong> ' + badge(r.confidence, r.confidence + ' confidence') +
+          '<p>' + esc(r.detail) + '</p></div>';
+      });
+      html += '</div>';
+    });
+    return html;
+  }
+
+  // ---------- plan ----------
+  function torqueText(g, counts) {
+    if (!g.torque || (g.torque.value == null && !g.torque.stages)) return badge('needs', 'needs spec') + ' Look this up before tightening.';
+    if (g.torque.stages) {
+      var pass = Math.min(Math.min.apply(null, counts), g.torque.stages.length - 1);
+      var done = E.groupComplete(g, counts);
+      return g.torque.stages.map(function (t, i) {
+        var s = t + ' ' + g.torque.unit;
+        return (!done && i === pass) ? '<strong>' + esc(s) + '</strong>' : '<span class="sub">' + esc(s) + '</span>';
+      }).join(' &rarr; ') + ' <span class="sub">(' + g.torque.stages.length + ' passes)</span>';
+    }
+    return '<strong>' + esc(g.torque.value + ' ' + g.torque.unit) + '</strong>';
+  }
+
+  function boltSvg(step, g, counts, readOnly) {
+    var n = g.qty, p = g.pattern || {}, R = 15, pts = [], w, h, i;
+    if (p.layout === 'circle') {
+      var rad = Math.max(42, n * 9);
+      w = h = rad * 2 + 60;
+      for (i = 0; i < n; i++) {
+        var a = -Math.PI / 2 + i * 2 * Math.PI / n;
+        pts.push([w / 2 + rad * Math.cos(a), h / 2 + rad * Math.sin(a)]);
+      }
+    } else {
+      var rows = p.rows || 1, cols = Math.ceil(n / rows);
+      w = cols * 44 + 24; h = rows * 44 + 24;
+      for (i = 0; i < n; i++) pts.push([34 + (i % cols) * 44, 34 + Math.floor(i / cols) * 44]);
+    }
+    var order = E.torqueOrder(g), passes = E.passesFor(g), pass = Math.min.apply(null, counts), next = -1;
+    if (order && pass < passes) { for (i = 0; i < order.length; i++) { if (counts[order[i]] === pass) { next = order[i]; break; } } }
+    var out = '<svg class="bolts" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" role="group" aria-label="' + esc(g.name) + '">';
+    pts.forEach(function (pt, b) {
+      var cls = counts[b] >= passes ? 'full' : (counts[b] > 0 ? 'part' : '');
+      if (b === next) cls += ' next';
+      var label = order ? order.indexOf(b) + 1 : '';
+      out += '<g class="' + cls + (readOnly ? ' ro' : '') + '" ' + (readOnly ? '' : 'data-act="torque" ') + 'data-step="' + esc(step.id) + '" data-group="' + esc(g.id) + '" data-bolt="' + b + '">' +
+        '<title>' + (order ? 'Position ' + label + ' in the tightening order' : 'Bolt ' + (b + 1)) + ', ' + counts[b] + ' of ' + passes + ' passes</title>' +
+        '<circle cx="' + pt[0].toFixed(1) + '" cy="' + pt[1].toFixed(1) + '" r="' + R + '"/>' +
+        '<text x="' + pt[0].toFixed(1) + '" y="' + pt[1].toFixed(1) + '">' + label + '</text></g>';
+    });
+    return out + '</svg>';
+  }
+
+  function renderFastener(step, g) {
+    var counts = ((state.fasteners[step.id] || {})[g.id]);
+    if (!counts || counts.length !== g.qty) counts = E.emptyCounts(g);
+    var err = ui.errors[step.id + '/' + g.id];
+    var order = E.torqueOrder(g);
+    var on3d = !!(window.ShadetreeView && window.ShadetreeView.hasBolts(step.id, g.id));
+    return '<div class="fast">' + boltSvg(step, g, counts, on3d) + '<div class="spec">' +
+      '<div class="n">' + esc(g.name) + ' <span class="sub">&times; ' + g.qty + '</span></div>' +
+      '<div class="d">' + esc(g.size) + (order ? ' &middot; tighten in the numbered order' : ' &middot; any order') + '</div>' +
+      '<div class="tq">' + torqueText(g, counts) + '</div>' +
+      '<div>' + badge(g.confidence, g.confidence + ' confidence') + (g.verified ? badge('done', 'verified') : badge('unverified')) + '</div>' +
+      (g.note ? '<div class="d">' + esc(g.note) + '</div>' : '') +
+      (err ? '<div class="err">' + esc(err) + '</div>' : '') +
+      (on3d ? '<div class="d">This diagram shows progress only.</div><div class="actions"><button type="button" class="primary" data-act="model" data-step="' + esc(step.id) + '" data-group="' + esc(g.id) + '">Torque these on the 3D engine</button></div>' :
+        '<div class="d">Not on the 3D model yet. Click each bolt here as you torque it.</div>') +
+      '</div></div>';
+  }
+
+  function renderCheck(step, c) {
+    var v = (state.checks[step.id] || {})[c.id];
+    if (c.type === 'confirm') {
+      return '<div class="chk"><label><input type="checkbox" data-check="' + esc(step.id) + '/' + esc(c.id) + '"' + (v === true ? ' checked' : '') + '> ' + esc(c.label) + '</label></div>';
+    }
+    var r = E.checkResult(c, v);
+    return '<div class="chk"><label>' + esc(c.label) + ' <input type="number" step="any" data-measure="' + esc(step.id) + '/' + esc(c.id) + '" value="' + esc(v == null ? '' : v) + '"> ' + esc(c.unit) + '</label>' +
+      '<span class="range">Spec ' + c.min + ' to ' + c.max + ' ' + esc(c.unit) + '</span>' +
+      badge(c.confidence, c.confidence + ' confidence') +
+      (r === 'pass' ? '<span class="res pass">In spec</span>' : r === 'fail' ? '<span class="res fail">OUT OF SPEC. Do not continue until this is fixed.</span>' : '') + '</div>';
+  }
+
+  var STATUS_LABEL = { locked: 'locked', ready: 'ready', 'in-progress': 'in progress', done: 'done', failed: 'failed check', 'out-of-order': 'out of order' };
+
+  function renderStep(step, byId) {
+    var st = E.stepStatus(step, state), open = !!ui.open[step.id];
+    var html = '<div id="step-' + esc(step.id) + '" class="step ' + st.status + '"><button type="button" class="step-head" data-act="toggle" data-step="' + esc(step.id) + '" aria-expanded="' + open + '">' +
+      badge(st.status, STATUS_LABEL[st.status]) + '<span class="t">' + esc(step.title) + '</span><span class="sub">' + (open ? 'Hide' : 'Show') + '</span></button>';
+    if (!open) return html + '</div>';
+    html += '<div class="step-body"><p>' + esc(step.detail) + '</p>';
+    if (st.missing.length) {
+      html += '<div class="wait">Finish first: ' + st.missing.map(function (id) { return esc(byId[id].title); }).join('; ') + '</div>';
+    }
+    (step.tips || []).forEach(function (t) { html += '<div class="tip">' + esc(t) + '</div>'; });
+    step.fasteners.forEach(function (g) { html += renderFastener(step, g); });
+    if (step.checks.length) html += '<h3>Checks</h3>' + step.checks.map(function (c) { return renderCheck(step, c); }).join('');
+    html += '<div class="actions">';
+    if (state.done[step.id]) {
+      html += '<button type="button" data-act="undo" data-step="' + esc(step.id) + '">Mark not done</button>';
+    } else {
+      var why = st.missing.length ? 'Earlier steps are not finished.' : !st.fastenersOk ? 'Some bolts are not torqued.' :
+        st.failed ? 'A measurement is out of spec.' : !st.checksOk ? 'Some checks are not ticked or measured.' : '';
+      html += '<button type="button" class="primary" data-act="complete" data-step="' + esc(step.id) + '"' + (st.canComplete ? '' : ' disabled') + '>Mark step done</button>' +
+        '<span class="why">' + esc(why) + '</span>';
+    }
+    return html + '</div></div></div>';
+  }
+
+  function renderPlan() {
+    var steps = E.activeSteps(ctx(), D.steps), byId = {};
+    steps.forEach(function (s) { byId[s.id] = s; });
+    var doneCount = steps.filter(function (s) { return state.done[s.id]; }).length;
+    var html = '<p class="lead">Steps unlock as the ones before them are finished. A step cannot be marked done until every bolt is torqued in order and every check passes.</p>' +
+      '<div class="progress"><div style="width:' + (100 * doneCount / steps.length).toFixed(1) + '%"></div></div>' +
+      '<div class="sub">' + doneCount + ' of ' + steps.length + ' steps done</div>';
+    D.phases.forEach(function (ph) {
+      var list = steps.filter(function (s) { return s.phase === ph.id; });
+      if (!list.length) return;
+      html += '<h2>' + esc(ph.id) + '. ' + esc(ph.title) + '</h2>' + list.map(function (s) { return renderStep(s, byId); }).join('');
+    });
+    return html;
+  }
+
+  // ---------- parts ----------
+  var SOURCE = { donor: 'Donor truck', kit: 'Swap vendor', new: 'Parts store', fab: 'Custom made', junkyard: 'Junkyard' };
+
+  function renderParts() {
+    var lines = E.buildBom(ctx(), D, state), total = 0, unpriced = 0, have = 0;
+    lines.forEach(function (l) {
+      var s = state.bom[l.id] || {};
+      if (s.status === 'have') have++;
+      if (s.price !== undefined && s.price !== '' && !isNaN(Number(s.price))) total += Number(s.price); else unpriced++;
+    });
+    var html = '<p class="lead">This list is built from your Jeep, your build choices and your reuse-or-replace decisions. It changes when they change. Enter prices as you get quotes; none are guessed here.</p>' +
+      '<div class="tiles">' + tile('Lines', lines.length, have + ' in hand') + tile('Priced so far', '$' + num(total), unpriced + ' lines with no price yet') + '</div>';
+    var systems = [];
+    lines.forEach(function (l) { var s = l.part.system || 'Other'; if (systems.indexOf(s) === -1) systems.push(s); });
+    systems.forEach(function (sys) {
+      html += '<h2>' + esc(sys) + '</h2><div class="card"><table><thead><tr><th>Part</th><th>Qty</th><th>Where from</th><th>Status</th><th class="num">Price ($)</th></tr></thead><tbody>';
+      lines.filter(function (l) { return (l.part.system || 'Other') === sys; }).forEach(function (l) {
+        var s = state.bom[l.id] || {}, status = s.status || 'need';
+        html += '<tr class="' + esc(status) + '"><td>' + esc(l.part.name) + '<div class="sub">Needed for: ' + esc(l.reasons.join('; ')) + '</div></td>' +
+          '<td>' + l.qty + '</td><td>' + esc(SOURCE[l.part.source] || '') + '</td>' +
+          '<td><select data-bom="' + esc(l.id) + '" aria-label="Status">' + ['need', 'ordered', 'have'].map(function (o) {
+            return '<option value="' + o + '"' + (o === status ? ' selected' : '') + '>' + { need: 'Need', ordered: 'Ordered', have: 'Have' }[o] + '</option>';
+          }).join('') + '</select></td>' +
+          '<td class="num"><input type="number" min="0" step="any" data-price="' + esc(l.id) + '" value="' + esc(s.price == null ? '' : s.price) + '" aria-label="Price"></td></tr>';
+      });
+      html += '</tbody></table></div>';
+    });
+    return html;
+  }
+
+  // ---------- wear ----------
+  function renderWear() {
+    var list = E.evaluateWear(ctx(), D.consumables, state);
+    var html = '<p class="lead">For each wearing part, the app recommends replacing it if it is past its service life, hard to reach later, or a known weak point. Service lives here are rules of thumb, not manufacturer figures. Change the mileage if you know a part is newer than the vehicle.</p>' +
+      '<div class="card"><table><thead><tr><th>Part</th><th>Miles on it</th><th>Recommendation</th><th>Your call</th></tr></thead><tbody>';
+    list.forEach(function (w) {
+      var c = w.item;
+      html += '<tr><td>' + esc(c.name) + '<div class="sub">' + (c.on === 'donor' ? 'Donor engine' : 'Jeep') +
+        (c.lifeMiles ? ' &middot; life about ' + num(c.lifeMiles) + ' miles' : '') + '</div>' +
+        (c.note ? '<div class="sub">' + esc(c.note) + '</div>' : '') + '</td>' +
+        '<td><input type="number" min="0" step="1000" data-wearmiles="' + esc(c.id) + '" value="' + esc(w.miles) + '" aria-label="Miles on this part"></td>' +
+        '<td>' + badge(w.recommendation === 'replace' ? 'required' : 'done', w.recommendation) + '<div class="sub">' + esc(w.reason) + '</div></td>' +
+        '<td><div class="seg">' + ['replace', 'reuse'].map(function (d) {
+          return '<button type="button" data-act="wear" data-id="' + esc(c.id) + '" data-decision="' + d + '" class="' + (w.decision === d ? 'on' : '') + '" aria-pressed="' + (w.decision === d) + '">' + (d === 'replace' ? 'Replace' : 'Reuse') + '</button>';
+        }).join('') + '</div>' + (w.acceptedRisk ? '<div class="risk">Reusing against the recommendation. Logged under Issues.</div>' : '') + '</td></tr>';
+    });
+    return html + '</tbody></table></div>';
+  }
+
+  // ---------- issues ----------
+  function renderIssues() {
+    var issues = E.projectIssues(ctx(), D, state);
+    if (!issues.length) return '<p class="lead">Nothing flagged. Steps done out of order, measurements out of spec and parts reused against the recommendation will appear here.</p>';
+    return '<p class="lead">Things the app thinks you should look at again.</p><div class="card">' + issues.map(function (i) {
+      return '<div class="rule">' + badge(i.level) + '<strong>' + esc(i.where) + '</strong><p>' + esc(i.text) + '</p></div>';
+    }).join('') + '</div>';
+  }
+
+  // ---------- data check ----------
+  function renderData() {
+    var a = E.dataAudit(D), open = D.rules.filter(function (r) { return r.severity === 'open'; });
+    var html = '<p class="lead">This page is for whoever checks the data against a service manual. The specs were drafted from general knowledge and none have been verified. To fix or confirm one, edit the files in the <code>data</code> folder: set the value, then <code>verified: true</code>.</p>' +
+      '<div class="tiles">' + tile('Specs in the plan', a.total, 'Torque values and measurement limits') +
+      tile('Verified', a.total - a.unverified, 'Checked against a manual') + tile('Missing', a.missing.length, 'No value at all yet') + '</div>';
+    html += '<h2>Missing specs</h2><div class="card">' + a.missing.map(function (m) {
+      return '<div class="rule">' + badge('needs', 'needs spec') + '<strong>' + esc(m.name) + '</strong><p>Step: ' + esc(m.step) + '</p></div>';
+    }).join('') + '</div>';
+    html += '<h2>Open questions to research</h2><div class="card">' + open.map(function (r) {
+      return '<div class="rule">' + badge('open', 'open question') + '<strong>' + esc(r.title) + '</strong><p>' + esc(r.detail) + '</p></div>';
+    }).join('') + '</div>';
+    return html;
+  }
+
+  // ---------- frame ----------
+  var RENDER = { vehicle: function () { return '<div id="v3d"></div>'; }, garage: renderGarage, compat: renderCompat, plan: renderPlan, parts: renderParts, wear: renderWear, issues: renderIssues, data: renderData };
+
+  function render() {
+    var c = ctx(), p = state.profile;
+    var issues = E.projectIssues(c, D, state);
+    var errors = issues.filter(function (i) { return i.level === 'error'; }).length;
+    document.getElementById('subtitle').textContent = p.vehicle.year + ' ' + p.vehicle.model + ' ← ' + p.donor.year + ' 5.3L V8, ' +
+      (c.calc.transType === 'auto' ? 'automatic' : 'manual');
+    document.getElementById('tabs').innerHTML = TABS.map(function (t) {
+      var extra = (t[0] === 'issues' && issues.length) ? '<span class="count' + (errors ? '' : ' warn') + '">' + issues.length + '</span>' : '';
+      return '<button type="button" data-tab="' + t[0] + '" class="' + (ui.tab === t[0] ? 'on' : '') + '">' + t[1] + extra + '</button>';
+    }).join('');
+    var app = document.getElementById('app');
+    app.innerHTML = RENDER[ui.tab]();
+    app.className = ui.tab === 'vehicle' ? 'wide' : '';
+    if (window.ShadetreeView) {
+      if (ui.tab === 'vehicle') window.ShadetreeView.mount(document.getElementById('v3d'), viewApi);
+      else window.ShadetreeView.unmount();
+    }
+  }
+
+  // One bolt, one click. Used by the Plan diagrams and by the 3D view, so both share the same progress.
+  function doTorque(sid, gid, bolt) {
+    var step = E.activeSteps(ctx(), D.steps).filter(function (s) { return s.id === sid; })[0];
+    var g = step && step.fasteners.filter(function (f) { return f.id === gid; })[0];
+    if (!g) return { ok: false, error: 'That fastener is not part of this build.' };
+    state.fasteners[sid] = state.fasteners[sid] || {};
+    var r = E.applyTorque(g, state.fasteners[sid][gid], bolt);
+    state.fasteners[sid][gid] = r.counts;
+    ui.errors[sid + '/' + gid] = r.error;
+    return r;
+  }
+
+  var viewApi = {
+    torque: function (sid, gid, bolt) { var r = doTorque(sid, gid, bolt); save(); return r; },
+    error: function (sid, gid) { return ui.errors[sid + '/' + gid] || null; },
+    setDone: function (sid, on) { if (on) state.done[sid] = true; else delete state.done[sid]; save(); render(); },
+    state: function () { return state; },
+    ctx: ctx,
+    gotoStep: function (id) {
+      ui.tab = 'plan';
+      ui.open[id] = true;
+      try { history.replaceState(null, '', '#plan'); } catch (err) { /* file pages may refuse */ }
+      render();
+      var el = document.getElementById('step-' + id);
+      if (el) el.scrollIntoView({ block: 'center' });
+    }
+  };
+
+  function setPath(path, value) {
+    var keys = path.split('.'), o = state.profile;
+    for (var i = 0; i < keys.length - 1; i++) o = o[keys[i]];
+    o[keys[keys.length - 1]] = value;
+  }
+
+  document.getElementById('tabs').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-tab]');
+    if (!b) return;
+    ui.tab = b.getAttribute('data-tab');
+    try { history.replaceState(null, '', '#' + ui.tab); } catch (err) { /* file pages may refuse */ }
+    render();
+    window.scrollTo(0, 0);
+  });
+
+  document.getElementById('app').addEventListener('click', function (e) {
+    var el = e.target.closest('[data-act]');
+    if (!el) return;
+    var act = el.getAttribute('data-act'), sid = el.getAttribute('data-step');
+    if (act === 'toggle') {
+      ui.open[sid] = !ui.open[sid];
+    } else if (act === 'torque') {
+      doTorque(sid, el.getAttribute('data-group'), Number(el.getAttribute('data-bolt')));
+    } else if (act === 'model') {
+      window.ShadetreeView.openGroup(sid, el.getAttribute('data-group'));
+      ui.tab = 'vehicle';
+      try { history.replaceState(null, '', '#vehicle'); } catch (err) { /* file pages may refuse */ }
+      render();
+      window.scrollTo(0, 0);
+      return;
+    } else if (act === 'complete') {
+      state.done[sid] = true;
+    } else if (act === 'undo') {
+      delete state.done[sid];
+    } else if (act === 'wear') {
+      var id = el.getAttribute('data-id');
+      state.wear[id] = Object.assign({}, state.wear[id], { decision: el.getAttribute('data-decision') });
+    }
+    save();
+    render();
+  });
+
+  document.getElementById('app').addEventListener('change', function (e) {
+    var el = e.target, a;
+    function pair(attr) { var v = el.getAttribute(attr); return v ? v.split('/') : null; }
+    function numberOrBlank() { return el.value === '' ? '' : Number(el.value); }
+    if (el.hasAttribute('data-path')) {
+      var val = el.type === 'checkbox' ? el.checked : el.hasAttribute('data-num') ? Number(el.value) : el.value;
+      if (el.hasAttribute('data-num') && (el.value === '' || isNaN(val))) { render(); return; }
+      setPath(el.getAttribute('data-path'), val);
+    } else if ((a = pair('data-check'))) {
+      state.checks[a[0]] = state.checks[a[0]] || {};
+      state.checks[a[0]][a[1]] = el.checked;
+    } else if ((a = pair('data-measure'))) {
+      state.checks[a[0]] = state.checks[a[0]] || {};
+      state.checks[a[0]][a[1]] = numberOrBlank();
+    } else if (el.hasAttribute('data-bom')) {
+      a = el.getAttribute('data-bom');
+      state.bom[a] = Object.assign({}, state.bom[a], { status: el.value });
+    } else if (el.hasAttribute('data-price')) {
+      a = el.getAttribute('data-price');
+      state.bom[a] = Object.assign({}, state.bom[a], { price: numberOrBlank() });
+    } else if (el.hasAttribute('data-wearmiles')) {
+      a = el.getAttribute('data-wearmiles');
+      state.wear[a] = Object.assign({}, state.wear[a], { miles: numberOrBlank() });
+    } else {
+      return;
+    }
+    save();
+    render();
+  });
+
+  document.getElementById('reset').addEventListener('click', function () {
+    if (!window.confirm('Clear all progress and go back to the starting assumptions?')) return;
+    state = fresh();
+    ui.open = {}; ui.errors = {};
+    save();
+    render();
+  });
+
+  render();
+})();

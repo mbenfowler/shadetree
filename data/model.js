@@ -1,0 +1,167 @@
+/* Schematic 3D model: every part is built from boxes, cylinders and tubes.
+   Units are inches. x = forward, y = up, z = passenger side (driver side is negative z). Ground is y = 0.
+   Sizes and positions are APPROXIMATE, for orientation only. Do not take measurements from this model.
+
+   Part fields:
+     stock        true if it is on the Jeep before the swap
+     removedBy    step id that takes it off
+     installedBy  step id (or list; any one) that puts it on
+     when         condition on the project (same syntax as rules)
+     pull         how far and which way "Pull out" moves it
+     steps/rules  ids shown in the part's panel
+   Shapes: box { p: center, s: [length x, height y, width z], rot: [rx, ry, rz] degrees }
+           cyl { p: center, r, l, axis: 'x' | 'y' | 'z', r2: far-end radius }
+           tube { from, to, r } */
+(function (root) {
+  var AUTO = { 'build.transmission': '4l60e' }, MANUAL = { 'build.transmission': 'ax15' };
+  var C = { frame: '#3b4048', body: '#7d8a5c', tire: '#1c1c1e', rim: '#9aa0a8', iron: '#5c6672', stock: '#4a6fa5', v8: '#c8642a',
+    alu: '#b9bec6', trans: '#8a8f98', shaft: '#d0b040', exh: '#8a5a3c', rad: '#2f3138', fuel: '#a03838', elec: '#3d8f6a', steer: '#7a57a8' };
+  function box(p, s, c, rot) { return { t: 'box', p: p, s: s, c: c, rot: rot }; }
+  function cyl(p, r, l, axis, c, r2) { return { t: 'cyl', p: p, r: r, l: l, axis: axis, c: c, r2: r2 }; }
+  function tube(from, to, r, c) { return { t: 'tube', from: from, to: to, r: r, c: c }; }
+  function wheel(x, z) { return [cyl([x, 15.5, z], 15.5, 10.5, 'z', C.tire), cyl([x, 15.5, z + (z > 0 ? 1 : -1) * 5.4], 8, 0.6, 'z', C.rim)]; }
+
+  // Drivetrain positions depend on the transmission, so build them from the lengths.
+  // Engine rear face sits at x = 27. Everything behind it is measured back from there.
+  function driveline(prefix, name, bellLen, caseLen, adapterLen, when, installTrans, installCase, isAuto) {
+    var bellFront = 27, bellRear = 27 - bellLen, caseRear = bellRear - caseLen, tcFront = caseRear - adapterLen, tcRear = tcFront - 13;
+    var transShapes = [cyl([(bellFront + bellRear) / 2, 26, 0], 8.5, bellLen, 'x', C.alu, 5.5),
+      box([(bellRear + caseRear) / 2, 26, 0], [caseLen, 9, 9], C.trans)];
+    if (isAuto) transShapes.push(box([(bellRear + caseRear) / 2, 20.6, 0], [caseLen - 4, 1.8, 10], C.frame));
+    if (adapterLen) transShapes.push(cyl([caseRear - adapterLen / 2, 26, 0], 4.5, adapterLen, 'x', C.alu));
+    return {
+      trans: { id: prefix + 'trans', name: name, system: 'Drivetrain', when: when, installedBy: installTrans, pull: [0, -4, 45], shapes: transShapes },
+      tcase: { id: prefix + 'tcase', name: 'Transfer case', system: 'Drivetrain', when: when, installedBy: installCase, pull: [-10, -4, 45],
+        shapes: [box([(tcFront + tcRear) / 2, 24.5, -2.5], [13, 10, 13], C.alu), cyl([tcRear - 1.5, 26, 0], 2.2, 3, 'x', C.trans)] },
+      rear: { id: prefix + 'rshaft', name: 'Rear driveshaft', system: 'Driveline', when: when, installedBy: 'e5', pull: [0, -8, 40],
+        shapes: [tube([tcRear - 3, 26, 0], [-37, 16.5, 0], 1.4, C.shaft)] },
+      front: { id: prefix + 'fshaft', name: 'Front driveshaft', system: 'Driveline', when: when, installedBy: 'e5', pull: [0, -8, -40],
+        shapes: [tube([tcFront, 22, -7.5], [38, 16.5, -8], 1.2, C.shaft)] }
+    };
+  }
+
+  var stockLine = driveline('s-', 'Five-speed manual gearbox', 7, 16.5, 0, null, null, null, false);
+  var autoLine = driveline('a-', 'Four-speed automatic', 7, 20, 3, AUTO, 'e1', 'e3', true);
+  var manLine = driveline('m-', 'Five-speed manual with adapter bellhousing', 8, 16.5, 0, MANUAL, 'e1m', 'e3m', false);
+
+  function describe(part, extra) { return Object.assign(part, extra); }
+
+  var parts = [
+    // ---------- chassis: always there ----------
+    { id: 'frame', name: 'Frame', system: 'Chassis', stock: true, pull: [0, 0, 0], steps: ['c10', 'd1', 'd2'], rules: ['mounts'],
+      about: 'Two rails front to back. The new engine mounts attach to the rails either side of the engine bay.',
+      shapes: [box([3, 25, -15], [134, 5, 3], C.frame), box([3, 25, 15], [134, 5, 3], C.frame),
+        box([66, 25, 0], [3, 4, 30], C.frame), box([-62, 25, 0], [3, 4, 30], C.frame), box([-25, 25, 0], [3, 3, 30], C.frame),
+        box([72, 24, 0], [3, 5, 56], C.frame), box([-68, 24, 0], [3, 5, 56], C.frame)] },
+    { id: 'wheels', name: 'Wheels and tires', system: 'Chassis', stock: true, pull: [0, 0, 0], rules: ['gearing-low-rpm'],
+      about: 'Tire diameter sets cruise revs and crawl ratio along with the axle gears. Change it in the Garage tab.',
+      shapes: [].concat(wheel(46.5, 29), wheel(46.5, -29), wheel(-46.5, 29), wheel(-46.5, -29)) },
+    { id: 'faxle', name: 'Front axle', system: 'Driveline', stock: true, pull: [0, 0, 0], rules: ['oil-pan'],
+      about: 'The differential sits on the driver side, right under the front of the engine. The oil pan has to clear it when the suspension is fully compressed.',
+      shapes: [cyl([46.5, 15.5, 0], 1.6, 50, 'z', C.iron), cyl([46.5, 15.5, -8], 5.5, 7, 'z', C.iron), cyl([41.5, 16, -8], 2, 6, 'x', C.iron)] },
+    { id: 'raxle', name: 'Rear axle', system: 'Driveline', stock: true, pull: [0, 0, 0], rules: ['d35'],
+      about: 'Takes all the torque in two-wheel drive. The stock light-duty axle is the first thing a V8 breaks.',
+      shapes: [cyl([-46.5, 15.5, 0], 1.6, 50, 'z', C.iron), cyl([-46.5, 15.5, 0], 5.5, 7, 'z', C.iron), cyl([-41, 16, 0], 2, 6, 'x', C.iron)] },
+    { id: 'steering', name: 'Steering box and shaft', system: 'Chassis', stock: true, pull: [0, 0, -25], steps: ['f8'], rules: ['steering-shaft', 'ps'],
+      about: 'The shaft runs from the firewall down the driver side to the steering box, straight past where the driver-side exhaust manifold exits.',
+      shapes: [box([57, 25, -17.5], [7, 6, 4], C.steer), tube([22, 37, -13], [56, 27, -17], 0.7, C.steer)] },
+    { id: 'tank', name: 'Fuel tank and pump', system: 'Fuel', stock: true, pull: [0, -10, 0], steps: ['c3', 'f2'], rules: ['fuel-pressure', 'evap'],
+      about: 'The pump and pressure regulator are inside the tank. It regulates lower than the V8 wants.',
+      shapes: [box([-57, 23, 0], [9, 9, 24], C.fuel)] },
+    { id: 'battery', name: 'Battery', system: 'Electrical', stock: true, pull: [0, 20, 0], steps: ['c1', 'f4'], rules: ['harness'],
+      about: 'Disconnected first, negative cable first. New ground straps run from here to the engine and frame.',
+      shapes: [box([30, 44, 18], [9, 7, 7], C.elec)] },
+    { id: 'skid', name: 'Skid plate and transmission mount', system: 'Drivetrain', stock: true, removedBy: 'c8', installedBy: 'e4', pull: [0, -12, 0], steps: ['c8', 'e4'],
+      about: 'Carries the back of the transmission. It comes off to drop the drivetrain and has to be modified for the new mount position.',
+      shapes: [box([3, 17.2, 0], [38, 1, 30], C.frame)] },
+
+    // ---------- body ----------
+    { id: 'tub', name: 'Body tub', system: 'Body', stock: true, body: true, pull: [0, 40, 0],
+      about: 'Shown see-through so the drivetrain is visible. The transmission lives under the floor tunnel.',
+      shapes: [box([-20, 40, 0], [84, 24, 60], C.body), box([21, 62, 0], [1.5, 20, 56], C.body)] },
+    { id: 'hood', name: 'Hood', system: 'Body', stock: true, body: true, pull: [0, 30, 0], steps: ['d1'], rules: ['hood'],
+      about: 'The truck intake manifold is tall. Check the hood closes at mock-up, before the mounts are welded.',
+      shapes: [box([44, 51, 0], [44, 1.5, 48], C.body)] },
+    { id: 'front', name: 'Grille panel and fenders', system: 'Body', stock: true, body: true, pull: [30, 0, 0],
+      about: 'Front sheet metal. The radiator sits just behind the grille panel.',
+      shapes: [box([67, 40, 0], [2, 22, 48], C.body), box([46, 41, 28.5], [40, 2, 9], C.body), box([46, 41, -28.5], [40, 2, 9], C.body)] },
+
+    // ---------- stock parts that come out ----------
+    { id: 's-engine', name: 'Original 4.0L inline six', system: 'Engine', stock: true, removedBy: 'c9', pull: [25, 45, 0], steps: ['c3', 'c4', 'c5', 'c9'],
+      about: 'Long and narrow, with intake and exhaust both on the driver side. Sell it complete; these engines have a following.',
+      shapes: [box([42, 33, 0], [30, 18, 10], C.stock), box([42, 44.5, 0], [29, 5, 8], C.stock), box([42, 37, -7.5], [24, 8, 5], C.alu),
+        box([33.5, 20.5, 0], [13, 7, 9], C.frame), box([48.5, 22.5, 0], [17, 3, 9], C.frame), box([58.5, 33, 0], [3, 14, 16], C.alu)] },
+    { id: 's-mounts', name: 'Original engine mounts', system: 'Mounts', stock: true, removedBy: 'c10', pull: [0, -10, 0], steps: ['c10'],
+      about: 'The old frame brackets usually have to come off to make room for the new ones.',
+      shapes: [box([42, 26, 9.5], [4, 4, 8], C.frame), box([42, 26, -9.5], [4, 4, 8], C.frame)] },
+    { id: 's-rad', name: 'Original radiator and engine-driven fan', system: 'Cooling', stock: true, removedBy: 'c4', pull: [0, 30, 0], steps: ['c4'], rules: ['radiator', 'fan'],
+      about: 'Too small for the V8 and its hose connections are in the wrong places.',
+      shapes: [box([63, 37, 0], [2.5, 22, 22], C.rad), cyl([60.5, 34, 0], 8, 1, 'x', C.alu)] },
+    { id: 's-exh', name: 'Original exhaust', system: 'Exhaust', stock: true, removedBy: 'c6', pull: [0, -10, 30], steps: ['c6'],
+      about: 'Comes off before the transmission can drop. Soak the fasteners first.',
+      shapes: [tube([32, 33, -10], [22, 17.5, -10], 1.2, C.exh), tube([22, 17.5, -10], [-22, 19, 12], 1.2, C.exh),
+        tube([-22, 19, 12], [-46, 24, 12], 1.2, C.exh), tube([-46, 24, 12], [-62, 20, 12], 1.2, C.exh), cyl([-4, 18.5, 3], 3, 12, 'x', C.exh)] },
+    describe(stockLine.trans, { stock: true, installedBy: null, removedBy: 'c8', when: null, steps: ['c8'],
+      about: 'Comes out with the transfer case. If you are fitting the automatic it does not go back.' }),
+    describe(stockLine.tcase, { name: 'Transfer case, original position', stock: true, installedBy: null, removedBy: 'c8', when: null, steps: ['c8'],
+      about: 'Stays with the Jeep. With the automatic it needs a different input gear and moves rearward.' }),
+    describe(stockLine.rear, { name: 'Original rear driveshaft', stock: true, installedBy: null, removedBy: 'c7', when: null, steps: ['c7'],
+      about: 'Already short on this Jeep. Compare its length with the new one in the Finished view.' }),
+    describe(stockLine.front, { name: 'Original front driveshaft', stock: true, installedBy: null, removedBy: 'c7', when: null, steps: ['c7'],
+      about: 'Runs forward along the driver side, beside the oil pan.' }),
+
+    // ---------- swap parts that go in ----------
+    { id: 'v8', name: '5.3L V8', system: 'Engine', installedBy: 'e2', pull: [25, 45, 0],
+      steps: ['b1', 'b4', 'b5', 'b7', 'b8', 'b9', 'b10', 'b12', 'd1', 'e2', 'g3'], rules: ['mounts', 'oil-pan', 'hood', 'steering-shaft'],
+      about: 'Shorter than the six but twice as wide. The deep rear of the oil pan, the tall intake and the driver-side manifold are the three clearances to check.',
+      shapes: [box([37, 27, 0], [20, 10, 10], C.v8), box([37, 33.5, 6.5], [20, 10, 7], C.v8, [45, 0, 0]), box([37, 33.5, -6.5], [20, 10, 7], C.v8, [-45, 0, 0]),
+        box([37, 40.5, 0], [19, 7, 11], C.frame), box([32, 18, 0], [10, 8, 9], C.frame), box([42, 20.5, 0], [10, 3, 9], C.frame),
+        box([49.5, 31, 0], [5, 17, 19], C.alu), box([37, 28.5, 12], [18, 3, 1.5], C.exh), box([37, 28.5, -12], [18, 3, 1.5], C.exh)] },
+    { id: 'n-mounts', name: 'Swap engine mounts', system: 'Mounts', installedBy: 'd2', pull: [0, -10, 0], steps: ['b12', 'd1', 'd2'], rules: ['mounts'],
+      about: 'Plates on the block and brackets on the frame. Where these go decides every other clearance, so they are tacked first and welded last.',
+      shapes: [box([37, 25.5, 9.5], [4, 4, 8], C.shaft), box([37, 25.5, -9.5], [4, 4, 8], C.shaft)] },
+    { id: 'n-rad', name: 'Swap radiator and electric fan', system: 'Cooling', installedBy: 'f1', pull: [0, 30, 0], steps: ['f1'], rules: ['radiator', 'fan'],
+      about: 'Bigger core, both hose connections on the passenger side, and a small port for the steam line.',
+      shapes: [box([63, 37, 0], [3, 23, 26], C.rad), cyl([60, 37, 0], 8.5, 1.5, 'x', C.frame)] },
+    { id: 'steam', name: 'Steam vent line', system: 'Cooling', installedBy: 'f1', pull: [0, 12, 0], steps: ['f1'], rules: ['steam'],
+      about: 'A thin hose from the front of the cylinder heads to the radiator. It must run uphill the whole way and must never be capped.',
+      shapes: [tube([47, 38, 5], [54, 46, 9], 0.4, C.fuel), tube([54, 46, 9], [62, 47.5, 10], 0.4, C.fuel)] },
+    { id: 'n-exh', name: 'Custom exhaust with catalytic converters', system: 'Exhaust', installedBy: 'f3', pull: [0, -10, 30], steps: ['f3'], rules: ['exhaust', 'emis-equipment'],
+      about: 'One pipe down from each side, a converter in each, then joined. Oxygen sensors go before and after each converter.',
+      shapes: [tube([30, 27, 12], [20, 18, 11], 1.2, C.exh), tube([30, 27, -12], [20, 18, -11], 1.2, C.exh),
+        cyl([14, 18, 11], 2.6, 9, 'x', C.alu), cyl([14, 18, -11], 2.6, 9, 'x', C.alu), tube([20, 18, -11], [9, 18, -11], 1.2, C.exh),
+        tube([9, 18, -11], [-22, 19, 12], 1.2, C.exh), tube([20, 18, 11], [-22, 19, 12], 1.2, C.exh),
+        tube([-22, 19, 12], [-46, 24, 12], 1.3, C.exh), tube([-46, 24, 12], [-62, 20, 12], 1.3, C.exh)] },
+    { id: 'pcm', name: 'Engine computer and harness', system: 'Electrical', installedBy: 'f4', pull: [0, 18, 0], steps: ['f4', 'f5'], rules: ['harness', 'vats', 'speed-signal'],
+      about: 'Mounted high on the firewall away from heat and water. It must be reprogrammed before the engine will run in this Jeep.',
+      shapes: [box([24.5, 45, 11], [2, 7, 8], C.elec), tube([25, 43, 8], [36, 44, 3], 0.6, C.elec)] },
+    { id: 'fuelreg', name: 'Fuel pressure regulator and line', system: 'Fuel', installedBy: 'f2', pull: [0, -10, -20], steps: ['f2', 'g2'], rules: ['fuel-pressure', 'fuel-return'],
+      about: 'Raises pressure to what the V8 expects. Measured at the rail before first start.',
+      shapes: [cyl([-44, 27, -12], 1.6, 6, 'x', C.fuel), tube([-52, 25, -10], [-44, 27, -12], 0.45, C.fuel),
+        tube([-41, 27, -12], [24, 29, -12], 0.45, C.fuel), tube([24, 29, -12], [30, 42, -5], 0.45, C.fuel)] },
+    { id: 'intake', name: 'Air intake and filter', system: 'Accessories', installedBy: 'f9', pull: [0, 15, 0], steps: ['f9'], rules: ['air-intake'],
+      about: 'The airflow sensor needs a straight run of tube ahead of it.',
+      shapes: [tube([46.5, 42, 0], [54, 44, -6], 2, C.frame), tube([54, 44, -6], [58, 44, -16], 2, C.frame), cyl([58, 44, -20], 3.2, 7, 'z', C.fuel)] },
+    { id: 'ac', name: 'Air conditioning compressor', system: 'Accessories', installedBy: 'f10', when: { 'vehicle.hasAC': true }, pull: [10, -8, 20], steps: ['c2', 'f10'], rules: ['ac'],
+      about: 'On the truck it sits low on the passenger side, which in this Jeep is where the frame rail is. Look how close it is.',
+      shapes: [cyl([49, 23.5, 9.5], 3.4, 7, 'x', C.alu)] },
+    describe(autoLine.trans, { steps: ['b11', 'e1', 'f11'], rules: ['auto-tcase', 'auto-pedal', 'trans-computer'],
+      about: 'Longer than the manual it replaces, which pushes the transfer case rearward. The torque converter must be fully seated before it meets the engine.' }),
+    describe(autoLine.tcase, { name: 'Transfer case, refitted further back', steps: ['e3'], rules: ['auto-tcase', 'sye'],
+      about: 'Same transfer case with a new input gear and an adapter, sitting further back than before.' }),
+    describe(autoLine.rear, { name: 'New rear driveshaft', steps: ['e5'], rules: ['sye', 'shafts-length'],
+      about: 'Shorter than the original, at a steeper angle. This is why a slip-yoke eliminator and a double-jointed shaft are needed.' }),
+    describe(autoLine.front, { name: 'New front driveshaft', steps: ['e5'], rules: ['shafts-length'],
+      about: 'Longer than the original because the transfer case moved back.' }),
+    describe(manLine.trans, { steps: ['b11m', 'e1m', 'f11m'], rules: ['manual-adapter', 'manual-strength'],
+      about: 'The original gearbox on an adapter bellhousing. Everything behind it stays close to where it was.' }),
+    describe(manLine.tcase, { name: 'Transfer case, refitted', steps: ['e3m'], about: 'Goes back on unchanged.' }),
+    describe(manLine.rear, { name: 'Rear driveshaft, refitted or remade', steps: ['e5'], rules: ['shafts-length'], about: 'Close to the original length. Measure before reusing the old one.' }),
+    describe(manLine.front, { name: 'Front driveshaft, refitted or remade', steps: ['e5'], rules: ['shafts-length'], about: 'Close to the original length. Measure before reusing the old one.' })
+  ];
+
+  var data = { modelParts: parts };
+  root.SwapData = root.SwapData || {};
+  Object.assign(root.SwapData, data);
+  if (typeof module !== 'undefined' && module.exports) module.exports = data;
+})(typeof window !== 'undefined' ? window : globalThis);
