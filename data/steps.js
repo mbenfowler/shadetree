@@ -285,7 +285,9 @@
     { id: 'g5', phase: 'G', title: 'Shakedown', requires: ['g4', 'e5', 'f7'],
       detail: 'Short drives close to home, building up. After the first heat cycles, recheck every fluid level and go back over the mount, driveshaft and exhaust fasteners.',
       tips: ['Slide cardboard under it overnight. Morning spots tell you what leaks and where.', 'Carry tools, fluids and a phone for the first hundred miles.'],
-      checks: [confirm('retorque', 'Mounts, driveshafts and exhaust rechecked after heat cycles'), confirm('dry', 'No leaks after sitting overnight')] },
+      checks: [phys('driven', 'Driven up to temperature at least once (Vehicle tab, Go driving)', { 'heat.cycles': { gte: 1 } }),
+        phys('retorque', 'Mounts, skid plate and driveshaft bolts gone back over with the torque wrench after the heat cycle', { 'heat.cycles': { gte: 1 }, 'heat.pending': 0 }),
+        confirm('dry', 'No leaks after sitting overnight')] },
     { id: 'g6', phase: 'G', title: 'Inspection', when: { 'vehicle.emissions': { ne: 'none' } }, requires: ['g5'],
       detail: 'Drive until the readiness monitors complete, then take it for its emissions inspection or referee appointment.',
       checks: [confirm('passed', 'Passed')] }

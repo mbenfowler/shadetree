@@ -11,7 +11,7 @@ window.ShadetreeView = (function () {
   var host = null, running = false;
   var view = { scene: 'vehicle', mode: 'now', seeThrough: true, explode: 0, selected: null, hover: null, hoverBolt: null,
     group: null, pulled: {}, hidden: {}, cams: {}, toast: null, report: null, showCauses: false,
-    tool: { type: 'ratchet', socket: '10', setting: 18, unit: 'lb-ft', ext: false }, predrive: null, askWalt: false, driving: false, say: null, tipIdx: {}, seen: {}, run: null, sound: true };
+    tool: { type: 'ratchet', socket: '10', setting: 18, unit: 'lb-ft', ext: false }, predrive: null, askWalt: false, driving: false, diag: null, say: null, tipIdx: {}, seen: {}, run: null, sound: true };
   var MODES = [['before', 'As it sits'], ['now', 'Right now'], ['mock', 'Mock-up'], ['after', 'Finished']];
   var LINKCOLOR = { plug: 0x3fbf7f, hose: 0x3f86c9, fuel: 0xd04a3a, power: 0xe6c530, ground: 0xb07a40 };
   var NOTE = 'Schematic only: shapes and positions are approximate. Drag to orbit, scroll to zoom, right-drag to pan.';
@@ -41,7 +41,7 @@ window.ShadetreeView = (function () {
       if (status[s.id].status !== 'locked') ready[s.id] = true;
     });
     return { st: st, ctx: ctx, byId: byId, status: status, ready: ready, done: st.done || {}, off: (st.phys || {}).off || {},
-      level: st.level || 'journeyman' };
+      level: st.level || 'journeyman', damage: D.drive ? E.damageList(ctx, D, st) : [] };
   }
 
   function groupOf(snap, stepId, groupId) {
@@ -485,7 +485,8 @@ window.ShadetreeView = (function () {
   // ---------- applying view state to the scene ----------
   function paint() {
     if (!S || !api) return;
-    var snap = snapshot(), live = working(), mockBad = {};
+    var snap = snapshot(), live = working(), mockBad = {}, hurt = {};
+    if (live) snap.damage.forEach(function (x) { hurt[x.part] = true; });
     S.off = live ? snap.off : {};
     if (view.mode === 'mock') E.mockEval(D.mockup, snap.st.mock).forEach(function (c) { if (!c.ok && c.part) mockBad[c.part] = true; });
     S.links.forEach(function (m) {
@@ -504,7 +505,8 @@ window.ShadetreeView = (function () {
         m.material.transparent = ghost;
         m.material.opacity = ghost ? (mockBad[part.id] ? 0.4 : 0.13) : 1;
         m.material.depthWrite = !ghost;
-        m.material.emissive.setHex(mockBad[part.id] ? 0x8a1410 : part.id === view.selected ? 0x3a2100 : (part.id === view.hover && !view.hoverBolt) ? 0x2a2a2a : 0x000000);
+        m.material.emissive.setHex(mockBad[part.id] ? 0x8a1410 : part.id === view.selected ? 0x3a2100 : (part.id === view.hover && !view.hoverBolt) ? 0x2a2a2a : hurt[part.id] ? 0x5a0f0a : 0x000000);
+        if (ghost && hurt[part.id]) m.material.opacity = 0.4;
       });
     });
     var guides = live && snap.level !== 'master', cache = {}, specTarget = null;
@@ -720,6 +722,14 @@ window.ShadetreeView = (function () {
           '</span><button type="button" data-v="repair" data-id="' + esc(b.step + '/' + b.group + '/' + i) + '">Repair &middot; ' + clock(bill.minutes) + ' &middot; $' + bill.cost + '</button></div>';
       });
     });
+    var wreck = '', sym = view.diag == null ? null : (snap.st.symptoms || [])[view.diag];
+    if (working()) snap.damage.forEach(function (x) {
+      if (x.part !== part.id) return;
+      wreck += '<div class="v3d-row">' + badge(x.cosmetic ? 'warning' : 'failed', x.cosmetic ? ['', 'scuffed', 'bent', 'crushed'][x.level] : 'broken') + '<span class="g">' + esc(x.name) +
+        (x.risk ? '<br><span class="sub">' + esc(x.risk) + '</span>' : '') + '</span><button type="button" data-v="fixdamage" data-id="' + esc(x.id) + '">Repair &middot; ' + clock(x.minutes) + ' &middot; $' + x.cost + '</button></div>';
+    });
+    var blame = sym && !sym.solved ? '<div class="v3d-diag"><p><strong>Symptom:</strong> ' + esc(sym.symptom) + '</p><div class="actions"><button type="button" class="primary" data-v="blame">This is the cause</button>' +
+      '<button type="button" data-v="diagcancel">Stop looking</button></div></div>' : '';
     var hand = '';
     if (working() && present(part, snap)) {
       if (part.gasket) {
@@ -747,7 +757,8 @@ window.ShadetreeView = (function () {
     } else {
       move = '<button type="button" class="primary" data-v="pull">' + (view.pulled[part.id] ? 'Put back' : 'Pull out') + '</button>';
     }
-    return '<div class="card"><div>' + badge('info', part.system) + '</div><h2 class="v3d-name">' + esc(part.name) + '</h2>' +
+    return '<div class="card"><div>' + badge('info', part.system) + '</div><h2 class="v3d-name">' + esc(part.name) + '</h2>' + blame +
+      (wreck ? '<h3>Damage from driving</h3>' + wreck : '') +
       '<p>' + esc(part.about || '') + '</p><p class="sub">' + esc(whereText(part, snap)) + '</p>' +
       '<div class="actions">' + (part.fixed ? '' : move) +
       '<button type="button" data-v="hide">' + (view.hidden[part.id] ? 'Show' : 'Hide') + '</button>' +
@@ -778,6 +789,26 @@ window.ShadetreeView = (function () {
     return '<div class="card"><h2 class="v3d-name">Fasteners</h2><p class="sub">Go turns the camera to face them. Then it is you, the tool tray and the bolts.</p>' + rows + '</div>';
   }
 
+  // What the last drive left behind: damage to repair, and (with a silent mentor) symptoms to trace back to a part.
+  function aftermathHtml(snap) {
+    var html = '', syms = snap.st.symptoms || [], names = {};
+    D.modelParts.forEach(function (p) { names[p.id] = p.name; });
+    if (syms.length) {
+      html += '<div class="card"><h2 class="v3d-name">From the last drive</h2><p class="sub">This is what you noticed. Nobody told you why. Pick one, click the part on the Jeep you think is behind it, then press This is the cause. A wrong guess is fifteen minutes spent on a part that is fine.</p>' +
+        syms.map(function (s, i) {
+          if (s.solved) return '<div class="v3d-row">' + badge(s.told ? 'locked' : 'done', s.told ? 'told' : 'found') + '<span class="g">' + esc(s.symptom) + '<br><span class="sub">' + esc(names[s.part] || '') + ': ' + esc(s.cause) + '</span></span></div>';
+          return '<div class="v3d-row' + (view.diag === i ? ' active' : '') + '">' + badge('warning', view.diag === i ? 'looking' : 'open') + '<span class="g">' + esc(s.symptom) + '</span>' +
+            '<button type="button" data-v="diag" data-id="' + i + '">Find it</button><button type="button" data-v="asksym" data-id="' + i + '">Ask ' + esc((D.mentor || {}).name || 'him') + '</button></div>';
+        }).join('') + '</div>';
+    }
+    if (snap.damage.length) {
+      html += '<div class="card"><h2 class="v3d-name">Damage to repair</h2><p class="sub">It stays on the Jeep, and does its harm on every drive, until it is fixed. Damaged parts glow red.</p>' + snap.damage.map(function (x) {
+        return '<div class="v3d-row">' + badge(x.cosmetic ? 'warning' : 'failed', x.cosmetic ? ['', 'scuffed', 'bent', 'crushed'][x.level] : 'broken') + '<span class="g">' + esc(x.name) + '<br><span class="sub">' + esc(names[x.part] || '') + '</span></span>' +
+          '<button type="button" data-v="select" data-id="' + esc(x.part) + '">Go</button></div>';
+      }).join('') + '</div>';
+    }
+    return html;
+  }
   function panelHtml(snap) {
     if (view.mode === 'mock') return mockCard(snap);
     var html = '', part = view.selected ? partById(view.selected) : null;
@@ -785,6 +816,7 @@ window.ShadetreeView = (function () {
     if (view.scene === 'vehicle' && !part) {
       html += '<div class="card"><p><strong>Two places to turn wrenches.</strong> The engine is built on the bench. The skid plate, mounts, transmission, transfer case and driveshaft are bolted up here on the Jeep.</p><div class="actions"><button type="button" class="primary" data-v="scene" data-id="bench">Go to the engine on the bench</button></div></div>';
     }
+    if (view.scene === 'vehicle' && working() && !part) html += aftermathHtml(snap);
     html += jobsCard(snap);
     var systems = [], list = D.modelParts.filter(function (p) { return sceneOf(p) === view.scene && E.matches(p.when, snap.ctx); });
     list.forEach(function (p) { if (systems.indexOf(p.system) === -1) systems.push(p.system); });
@@ -876,9 +908,17 @@ window.ShadetreeView = (function () {
     if (plan.blocked) return;
     view.predrive = null; view.driving = true; view.say = null;
     el.classList.add('on');
-    window.ShadetreeDrive.start(el, { plan: plan, ctx: snap.ctx, sound: view.sound,
-      onDone: function (res) { api.driveDone(res); },
-      onClose: function () { view.driving = false; el.classList.remove('on'); if (host) { refresh(); api.refreshTabs(); } } });
+    var after = { settled: 0 };
+    window.ShadetreeDrive.start(el, { plan: plan, ctx: snap.ctx, sound: view.sound, damage: snap.st.damage || {},
+      partFor: function (name) { return E.damagePart(name, plan.cfg, snap.ctx); },
+      onDone: function (res) { after = api.driveDone(res, plan.silent) || after; },
+      onReveal: function () { api.revealSymptoms(); },
+      onClose: function () {
+        view.driving = false; view.diag = null; view.selected = null; el.classList.remove('on');
+        if (!host) return;
+        if (after.settled) say((D.drive.lines || {}).settled);
+        refresh(); api.refreshTabs();
+      } });
   }
 
   function reportHtml(snap) {
@@ -1083,6 +1123,20 @@ window.ShadetreeView = (function () {
     else if (act === 'causes') view.showCauses = true;
     else if (act === 'drive') { view.predrive = E.driveCheck(snap.ctx, D, snap.st); view.askWalt = false; view.report = null; view.selected = null; view.group = null; }
     else if (act === 'driveask') view.askWalt = true;
+    else if (act === 'fixdamage') {
+      var fixed = api.repairDamage(id);
+      if (fixed) toast('Repaired: ' + lower(fixed.name) + '. ' + clock(fixed.minutes) + ' and $' + fixed.cost + '.' + (fixed.redo.length ? ' Now fit the ' + lower(fixed.redo.join(' and ')) + ' again.' : ''), 'ok');
+      api.refreshTabs();
+    }
+    else if (act === 'diag') { view.diag = Number(id); view.selected = null; view.group = null; toast('Click the part you think is causing it.', 'ok'); }
+    else if (act === 'diagcancel') view.diag = null;
+    else if (act === 'asksym') { api.revealSymptoms(Number(id)); if (view.diag === Number(id)) view.diag = null; api.refreshTabs(); }
+    else if (act === 'blame' && part && view.diag != null) {
+      var dg = api.diagnose(view.diag, part.id);
+      if (dg && dg.ok) { toast('That is it. ' + dg.text, 'ok'); view.diag = null; }
+      else if (dg) toast('The ' + lower(part.name) + ' checks out. Fifteen minutes gone.', 'bad');
+      api.refreshTabs();
+    }
     else if (act === 'driveback') view.predrive = null;
     else if (act === 'drivego') { startDrive(snap); return; }
     else if (act === 'closereport') view.report = null;

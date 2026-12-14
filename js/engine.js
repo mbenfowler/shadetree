@@ -176,7 +176,7 @@
     return a;
   }
   function validBolts(group, bolts) { return !!bolts && bolts.length === group.qty; }
-  function copyBolts(bolts) { return bolts.map(function (b) { return { s: b.s, log: b.log.slice(), k: b.k.slice(), oil: !!b.oil, oilAt: b.oilAt || 0, heat: !!b.heat, prep: !!b.prep, hand: !!b.hand, dmg: b.dmg || null }; }); }
+  function copyBolts(bolts) { return bolts.map(function (b) { return { s: b.s, log: b.log.slice(), k: b.k.slice(), oil: !!b.oil, oilAt: b.oilAt || 0, heat: !!b.heat, prep: !!b.prep, hand: !!b.hand, dmg: b.dmg || null, settle: b.settle || 0 }; }); }
 
   function hasSpec(group) { return !!group.torque && (group.torque.value != null || !!group.torque.stages); }
   function specFor(group, pass) {
@@ -282,7 +282,7 @@
           b.dmg = 'snapped'; b.s = 'out'; b.log = []; b.k = [];
           return res(false, 'damage', 'It let go with a crack. The bolt snapped off in the head.', 'deny');
         }
-        b.s = 'out'; b.log = []; b.k = []; b.hand = false; b.dmg = null; b.prep = false;
+        b.s = 'out'; b.log = []; b.k = []; b.hand = false; b.dmg = null; b.prep = false; b.settle = 0;
         return res(true, 'ok', 'Out.', 'loosen');
       }
     }
@@ -309,6 +309,15 @@
     var passes = passesFor(group), pass = passCount(b), spec = specFor(group, pass), fin = finalSpec(group);
     var applied = hasSpec(group) ? convert(Number(tool.setting), tool.unit, group.torque.unit) : Number(tool.setting) || 0;
     if (hasSpec(group) && !(applied > 0)) return refuse('Set the wrench first.');
+    if (b.settle && pass >= passes) {            // going back over a joint that has relaxed after its first heat cycle
+      if (hasSpec(group) && applied >= fin * 1.5) { b.dmg = 'stripped'; return res(false, 'damage', 'It never clicked. The threads pulled out.', 'deny'); }
+      if (hasSpec(group) && applied < fin * 0.95) {
+        return strict ? refuse('The wrench is set to ' + tool.setting + ' ' + tool.unit + '. Recheck it at ' + fin + ' ' + group.torque.unit + '.') :
+          res(true, 'ok', 'Click, straight away. That setting is below the figure, so it proves nothing.', 'turn');
+      }
+      b.settle = 0;
+      return res(true, 'ok', 'It moved a little before the click. Back up to the figure.', 'turn');
+    }
     if (strict) {
       if (pass >= passes) return refuse('This bolt already has all its passes.');
       var groupPass = currentPass(group, bolts);
@@ -359,6 +368,7 @@
       if (b.s !== 'in') return add('missing');
       if (group.prep && !b.prep) add('noprep');
       if (!b.log.length) return add('snug');
+      if (b.settle) add(b.settle >= 2 ? 'loose' : 'settled');
       if (b.log.length < passes) add('skipped');
       if (fin != null) {
         var got = Math.max.apply(null, b.log);
@@ -387,7 +397,7 @@
   var FAULT_TEXT = {
     rounded: 'rounded head', snapped: 'snapped off in the hole', stripped: 'stripped threads', crossed: 'cross-threaded',
     missing: 'not fitted', snug: 'run in but never torqued', skipped: 'missed a torque pass', loose: 'under-torqued', over: 'over-torqued',
-    sequence: 'tightened in the wrong order', noprep: 'fitted without thread locker'
+    sequence: 'tightened in the wrong order', noprep: 'fitted without thread locker', settled: 'relaxed after the first heat cycle and not rechecked'
   };
   function faultText(f) {
     return f.type === 'sequence' ? FAULT_TEXT.sequence : f.n + ' ' + FAULT_TEXT[f.type];
@@ -507,6 +517,7 @@
     lost += line('Mishaps', mishaps + ' on the shop floor', Math.min(15, mishaps * 3));
     lost += line('Faults left in finished work', String(faults), Math.min(30, faults * 5));
     var total = Math.max(0, 100 - lost), level = state.level || 'journeyman';
+    if (state.diagnosed) { var dg = Math.min(5, state.diagnosed); total = Math.min(100, total + dg); lines.push({ label: 'Faults found from symptoms', detail: state.diagnosed + ' diagnosed without being told', points: dg }); }
     if (level === 'master') { total = Math.min(100, total + 5); lines.push({ label: 'No mentor', detail: 'worked without help', points: 5 }); }
     if (level === 'apprentice' && total > 80) { lines.push({ label: 'Mentor stopping mistakes', detail: 'capped at 80', points: 80 - total }); total = 80; }
     var grade = total >= 90 ? 'Master mechanic' : total >= 75 ? 'Journeyman' : total >= 60 ? 'Apprentice' : 'Comeback';
@@ -528,7 +539,9 @@
         dmg[sid + '/' + gid] = rec.filter(function (b) { return b.dmg; }).length;
       });
     });
-    return { flag: p.flags || {}, off: p.off || {}, wasOff: p.wasOff || {}, gasket: p.gasket || {}, out: out, dmg: dmg,
+    var pending = 0;
+    Object.keys(state.bolts || {}).forEach(function (sid) { Object.keys(state.bolts[sid]).forEach(function (gid) { state.bolts[sid][gid].forEach(function (b) { if (b.settle) pending++; }); }); });
+    return { flag: p.flags || {}, off: p.off || {}, wasOff: p.wasOff || {}, gasket: p.gasket || {}, out: out, dmg: dmg, heat: { cycles: (state.heat || {}).cycles || 0, pending: pending },
       link: p.links || {}, mock: { tacked: !!(state.mock && state.mock.tacked) } };
   }
 
@@ -673,6 +686,7 @@
     if ((state.done || {})[master ? 'd2' : 'd1']) {
       mockIssues(data, state).forEach(function (c) { issues.push({ level: 'error', where: 'Engine position', text: c.fail + ' ' + c.label + ': ' + c.value + ' ' + c.unit + '.' }); });
     }
+    if (data.drive) damageList(ctx, data, state).forEach(function (x) { issues.push({ level: x.sev === 'risk' || x.cosmetic ? 'warning' : 'error', where: 'Damage', text: x.name + '. Not repaired.' }); });
     if (state.repairs) issues.push({ level: 'warning', where: 'Repairs', text: state.repairs + ' damaged fastener' + (state.repairs === 1 ? '' : 's') + ' drilled out or re-threaded so far. Each one is time and money.' });
     return issues;
   }
@@ -709,10 +723,67 @@
     var host = boltHost(data, a[0], a[1], ctx), bolts = boltsFor(state, a[0], g, !!(host && host.spec.asFound));
     if (!bolts.some(function (b) { return b.s !== 'out' && b.dmg !== 'snapped'; })) return 'out';
     if (bolts.every(function (b) { return b.s === 'found' && !b.dmg; })) return 'tight';
-    var bad = bolts.some(function (b) { return b.s === 'out' || b.dmg; }) ||
-      evaluateGroup(g, bolts).some(function (f) { return LOOSE.indexOf(f.type) !== -1; });
-    return bad ? 'loose' : 'tight';
+    var faults = evaluateGroup(g, bolts);
+    var bad = bolts.some(function (b) { return b.s === 'out' || b.dmg; }) || faults.some(function (f) { return LOOSE.indexOf(f.type) !== -1; });
+    return bad ? 'loose' : faults.some(function (f) { return f.type === 'settled'; }) ? 'settled' : 'tight';
   }
+  // Which engine is in it: stock (the original), v8 (the swap), none.
+  function cfgOf(state) {
+    var done = state.done || {};
+    return done.e2 ? 'v8' : (!done.c9 && !((state.phys || {}).off || {})['s-engine']) ? 'stock' : 'none';
+  }
+  // Damage names its part loosely (engine, rad, rshaft...). This turns that into the part on the model for the Jeep as it is now.
+  var CFG_PARTS = { engine: ['s-engine', 'v8'], rad: ['s-rad', 'n-rad'], exh: ['s-exh', 'n-exh'], mounts: ['s-mounts', 'n-mounts'] };
+  function damagePart(name, cfg, ctx) {
+    if (CFG_PARTS[name]) return CFG_PARTS[name][cfg === 'v8' ? 1 : 0];
+    if (name === 'rshaft' || name === 'trans' || name === 'tcase') return (cfg !== 'v8' ? 's-' : ctx.calc.transType === 'auto' ? 'a-' : 'm-') + name;
+    return name;
+  }
+  // Damage still on the Jeep. state.damage = { id: { level, mph, cfg } }. Damage to a part that has since been swapped out is gone with it.
+  // Returns [{ id, name, part, level, cosmetic, zone, effect, dir, sev, risk, minutes, cost }].
+  function damageList(ctx, data, state) {
+    var cfg = cfgOf(state), defs = (data.drive || {}).damage || {}, list = [];
+    Object.keys(state.damage || {}).forEach(function (id) {
+      var rec = state.damage[id], def = defs[id];
+      if (!def) return;
+      var tied = !!CFG_PARTS[def.part] || def.part === 'rshaft' || def.part === 'trans';
+      if (tied && rec.cfg && rec.cfg !== cfg) return;
+      var level = def.cosmetic ? Math.max(1, rec.level || 1) : 1;
+      list.push({ id: id, name: def.name, part: damagePart(def.part, cfg, ctx), level: level, cosmetic: !!def.cosmetic, zone: def.zone || null,
+        effect: def.effect || null, dir: def.dir || 0, sev: def.sev || null, risk: def.risk || '', minutes: def.minutes * level, cost: def.cost * level });
+    });
+    return list;
+  }
+  // Repair one piece of damage. Returns { name, minutes, cost, bolts: the fastener records after it, redo: [group names to fit again] } or null.
+  function repairDamage(ctx, data, state, id) {
+    var item = damageList(ctx, data, state).filter(function (x) { return x.id === id; })[0];
+    if (!item) return null;
+    var cfg = cfgOf(state), def = data.drive.damage[id], bolts = JSON.parse(JSON.stringify(state.bolts || {})), redo = [];
+    ((def.redo || {})[cfg === 'v8' ? 'v8' : 'stock'] || []).forEach(function (key) {
+      var a = key.split('/'), step = data.steps.filter(function (s) { return s.id === a[0]; })[0];
+      var g = step && (step.fasteners || []).filter(function (f) { return f.id === a[1]; })[0];
+      if (!g) return;
+      if (cfg !== 'v8' || g.remove) { if (bolts[a[0]]) delete bolts[a[0]][a[1]]; return; }   // the original goes back as it was found
+      bolts[a[0]] = bolts[a[0]] || {};
+      bolts[a[0]][a[1]] = newBolts(g, false);
+      redo.push(g.name);
+    });
+    return { name: item.name, minutes: item.minutes, cost: item.cost, bolts: bolts, redo: redo };
+  }
+  // A drive that got the swap up to temperature is a heat cycle. The first one relaxes the joints in data.drive.settle; any
+  // that were not gone over afterwards get worse with each cycle. Returns { bolts, heat, settled: how many fasteners relaxed just now }.
+  function heatCycle(data, state) {
+    var bolts = JSON.parse(JSON.stringify(state.bolts || {})), cycles = ((state.heat || {}).cycles || 0), n = 0;
+    ((data.drive || {}).settle || []).forEach(function (key) {
+      var a = key.split('/'), rec = (bolts[a[0]] || {})[a[1]];
+      (rec || []).forEach(function (b) {
+        if (b.s !== 'in' || !b.log || !b.log.length || b.dmg) return;
+        if (cycles === 0) { b.settle = 1; n++; } else if (b.settle) b.settle++;
+      });
+    });
+    return { bolts: bolts, heat: { cycles: cycles + 1 }, settled: n };
+  }
+
   // The Jeep as plain values for the conditions in data/drive.js: everything in physCtx, plus
   //   cfg  stock | none | v8      fit.<step>/<group>  tight | loose | out      conn.<link>  on | off
   //   check.<step>/<id>  pass | pending | fail      mockbad.<id>  a clearance tacked out of range      done.<step>
@@ -732,7 +803,7 @@
       (p.links || []).forEach(function (l) { conn[l.id] = linkOn(l, state) ? 'on' : 'off'; });
     });
     mockIssues(data, state).forEach(function (c) { bad[c.id] = true; });
-    var cfg = done.e2 ? 'v8' : (!done.c9 && !pc.off['s-engine']) ? 'stock' : 'none';
+    var cfg = cfgOf(state);
     return Object.assign({}, pc, { cfg: cfg, done: done, fit: fit, conn: conn, check: check, mockbad: bad, steps: steps });
   }
   // What happens if you drive it as it stands. rng (optional) settles the gambles on unchecked work.
@@ -742,42 +813,67 @@
   //   silent: a mentor who stays silent says nothing unless asked. The list of what you never checked is yours either way.
   function driveCheck(ctx, data, state, rng) {
     var dc = driveCtx(ctx, data, state), M = data.drive, items = [], unsure = [], level = state.level || 'journeyman';
+    var engine = dc.cfg === 'v8' ? 'v8' : 's-engine';
+    // the part a condition is about: the host of its first fastener group or connection
+    function partOf(cond) {
+      var found = null;
+      (function walk(c) {
+        Object.keys(c || {}).forEach(function (k) {
+          if (found) return;
+          if (k === 'any') return c.any.forEach(walk);
+          if (k.indexOf('fit.') === 0) { var a = k.slice(4).split('/'), h = boltHost(data, a[0], a[1], ctx); found = h ? h.part.id : null; }
+          else if (k.indexOf('conn.') === 0) {
+            (data.modelParts || []).forEach(function (p) { if (!found && matches(p.when, ctx) && (p.links || []).some(function (l) { return l.id === k.slice(5); })) found = p.id; });
+          }
+        });
+      })(cond);
+      return found || engine;
+    }
+    function partForStep(sid) {
+      var p = (data.modelParts || []).filter(function (x) { return x.scene !== 'bench' && matches(x.when, ctx) && (x.steps || []).indexOf(sid) !== -1 && (dc.cfg === 'v8' ? !x.removedBy : true); })[0];
+      return p ? p.id : engine;
+    }
     if (dc.cfg === 'none') {
       items.push({ id: 'noengine', sev: 'stop', effect: 'noengine', missing: M.none.missing, risk: M.none.risk, step: 'e2' });
     } else {
       M.rules.forEach(function (r) {
         if ((r.cfg !== 'any' && r.cfg !== dc.cfg) || !matches(r.when, ctx) || !matches(r['if'], dc)) return;
-        items.push({ id: r.id, sev: r.sev, effect: r.effect, missing: r.missing, risk: r.risk, step: r.step });
+        items.push({ id: r.id, sev: r.sev, effect: r.effect, missing: r.missing, risk: r.risk, step: r.step, part: r.part || partOf(r['if']) });
       });
     }
     if (dc.cfg === 'v8') {
       var tr = testRun(ctx, data, state);
       if (!tr.complete) {
-        items.push({ id: 'bench', sev: 'stop', effect: 'nostart', risk: M.bench.risk, step: null,
+        items.push({ id: 'bench', sev: 'stop', effect: 'nostart', risk: M.bench.risk, step: null, part: 'v8',
           missing: 'The engine itself is not finished. ' + tr.blockers.slice(0, 3).join(' ') + (tr.blockers.length > 3 ? ' And ' + (tr.blockers.length - 3) + ' more.' : '') });
       }
       tr.symptoms.forEach(function (s) {
         var k = M.kinds[s.kind] || M.kinds.mech;
-        items.push({ id: 'engine:' + s.where, sev: k.sev, effect: k.effect, missing: s.where + ': ' + s.causes.join(', ') + '.', risk: k.risk, step: null });
+        items.push({ id: 'engine:' + s.where, sev: k.sev, effect: k.effect, missing: s.where + ': ' + s.causes.join(', ') + '.', risk: k.risk, step: null, part: 'v8' });
       });
       mockIssues(data, state).forEach(function (c) {
         var m = M.mock[c.id];
-        if (m) items.push({ id: 'mock:' + c.id, sev: m.sev, effect: m.effect, missing: c.label + ': ' + c.value + ' ' + c.unit + '.', risk: m.risk, step: 'd1' });
+        if (m) items.push({ id: 'mock:' + c.id, sev: m.sev, effect: m.effect, missing: c.label + ': ' + c.value + ' ' + c.unit + '.', risk: m.risk, step: 'd1', part: c.part || 'v8' });
       });
       M.unsure.forEach(function (u) {
         var res = dc.check[u.check], a = u.check.split('/'), step = dc.steps[a[0]];
         if (!matches(u.when, ctx) || !step || res === undefined || res === 'pass') return;
         var c = step.checks.filter(function (x) { return x.id === a[1]; })[0];
-        if (res === 'fail') items.push({ id: 'check:' + u.check, sev: 'danger', effect: u.effect, missing: c.label + ': measured out of range.', risk: u.risk, step: a[0] });
-        else unsure.push({ id: u.check, label: c.label, step: a[0], stepTitle: step.title, effect: u.effect, risk: u.risk, chance: u.chance, hit: !!rng && rng() < u.chance });
+        if (res === 'fail') items.push({ id: 'check:' + u.check, sev: 'danger', effect: u.effect, missing: c.label + ': measured out of range.', risk: u.risk, step: a[0], part: partForStep(a[0]) });
+        else unsure.push({ id: u.check, label: c.label, step: a[0], stepTitle: step.title, effect: u.effect, risk: u.risk, chance: u.chance, hit: !!rng && rng() < u.chance, part: partForStep(a[0]) });
       });
     }
+    // damage from earlier drives that nobody has repaired
+    var damage = damageList(ctx, data, state);
+    damage.forEach(function (x) {
+      if (x.effect) items.push({ id: 'damage:' + x.id, sev: x.sev, effect: x.effect, dir: x.dir, missing: x.name + '. Damage from an earlier drive, not repaired.', risk: x.risk, step: null, part: x.part, damage: x.id });
+    });
     var rank = { stop: 0, danger: 1, risk: 2 }, effects = [], seen = {};
     items.sort(function (x, y) { return rank[x.sev] - rank[y.sev]; });
-    items.forEach(function (i) { if (!seen[i.effect]) { seen[i.effect] = true; effects.push({ id: i.effect, cause: i.missing, known: true }); } });
-    unsure.forEach(function (u) { if (u.hit && !seen[u.effect]) { seen[u.effect] = true; effects.push({ id: u.effect, cause: 'Never confirmed: ' + u.label + '.', known: false }); } });
+    items.forEach(function (i) { if (!seen[i.effect]) { seen[i.effect] = true; effects.push({ id: i.effect, cause: i.missing, known: true, part: i.part, dir: i.dir || 0 }); } });
+    unsure.forEach(function (u) { if (u.hit && !seen[u.effect]) { seen[u.effect] = true; effects.push({ id: u.effect, cause: 'Never confirmed: ' + u.label + '.', known: false, part: u.part, dir: 0 }); } });
     var serious = items.some(function (i) { return i.sev !== 'risk'; });
-    return { cfg: dc.cfg, level: level, items: items, unsure: unsure, effects: effects,
+    return { cfg: dc.cfg, level: level, items: items, unsure: unsure, effects: effects, damage: damage,
       blocked: level === 'apprentice' && serious, silent: level === 'master', clean: !items.length && !unsure.length };
   }
 
@@ -821,6 +917,6 @@
     BREAKER_AT: BREAKER_AT, MINUTES: MINUTES, SOAK_MINUTES: SOAK_MINUTES, REPAIR: REPAIR, physCtx: physCtx, jointFaults: jointFaults,
     actOnBolt: actOnBolt, evaluateGroup: evaluateGroup, faultText: faultText, repairBolt: repairBolt, boltHost: boltHost, canLift: canLift, testRun: testRun,
     applyTorque: applyTorque, groupComplete: groupComplete, checkResult: checkResult, stepStatus: stepStatus,
-    driveCtx: driveCtx, driveCheck: driveCheck, evaluateWear: evaluateWear, buildBom: buildBom, projectIssues: projectIssues, dataAudit: dataAudit
+    driveCtx: driveCtx, driveCheck: driveCheck, cfgOf: cfgOf, damagePart: damagePart, damageList: damageList, repairDamage: repairDamage, heatCycle: heatCycle, evaluateWear: evaluateWear, buildBom: buildBom, projectIssues: projectIssues, dataAudit: dataAudit
   };
 });

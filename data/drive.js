@@ -10,7 +10,14 @@
    unsure   checks nobody has ticked. The game does not know either way, so each one is a gamble: chance is the odds it bites.
    kinds    faults carried over from the engine build (the same ones the first start shows), by kind
    mock     clearances that were tacked wrong at mock-up
-   effects  symptom: what the driver notices. minutes / cost: the bill when it breaks. caught: minutes when you shut it off in time. */
+   effects  symptom: what the driver notices. caught: minutes lost when you shut it off in time.
+   breaks   which lasting damage each failure leaves behind
+   damage   damage that stays on the Jeep until it is repaired in the garage: part it lives on, what it does on the next drive,
+            and the bill for the repair. cosmetic damage has a zone (where the dent shows) and its bill grows with the level.
+            redo: fastener groups that have to be fitted again after the repair.
+   crash    what a hit damages, by where on the Jeep it landed: [minimum mph, damage id]. Laid out like the real thing:
+            radiator behind the grille, steering on the driver-side frame rail, tailpipe and fuel tank at the back.
+   settle   joints that relax after their first heat cycle and need going back over */
 (function (root) {
   var AUTO = { 'build.transmission': '4l60e' }, MANUAL = { 'build.transmission': 'ax15' };
   var rules = [];
@@ -83,6 +90,14 @@
   joint('v8', 'e4/skid', 'Skid plate bolts',
     ['danger', 'transdrop', 'The skid plate holds the transmission up. Without it the back of the drivetrain drops onto the road.'],
     ['danger', 'transdrop', 'The plate sags, the transmission mount goes with it, and the drivetrain drops.']);
+  // after the first heat cycle: not yet dangerous, but it will be
+  function settled(key, name, effect, risk) {
+    var c = {}; c['fit.' + key] = 'settled';
+    rule('v8', key + ':settled', c, 'risk', effect, name + ' have not been rechecked since the first heat cycle.', risk, key.split('/')[0]);
+  }
+  settled('e2/mounts', 'Engine mount through-bolts', 'lurch', 'They have relaxed. The engine shifts when you get on and off the pedal, and next time they will be loose.');
+  settled('e4/skid', 'Skid plate bolts', 'vibration', 'They have relaxed. The drivetrain buzzes, and next time the plate will be loose.');
+  settled('e5/straps', 'U-joint strap bolts', 'vibration', 'They have relaxed. A shake above thirty, and next time the shaft is on the road.');
   joint('v8', 'e5/straps', 'U-joint strap bolts',
     ['stop', 'nomove', 'No driveshaft, no drive. The engine revs and the Jeep sits there.'],
     ['danger', 'shaftdrop', 'The shaft lets go at speed and beats the floor in. Or digs in and stops you dead.']);
@@ -100,6 +115,11 @@
     'It cranks all day and never fires.', 'f4');
   rule('v8', 'grounds', { any: [off('gnd-frame'), off('gnd-body')] }, 'risk', 'electrical', 'A ground strap is missing.',
     'The current finds its own way home, through the throttle cable or the gauges. It cuts out when it feels like it.', 'f4');
+
+  // the stock rear axle behind the V8: fine on the road, the first thing to break when it is worked hard
+  rule('v8', 'd35', {}, 'risk', 'axlesnap', 'The rear axle is still the stock light-duty one.',
+    'It survives the road. Full throttle in low range on a climb snaps a shaft.', null, { 'vehicle.rearAxle': 'dana35' });
+  rules[rules.length - 1].part = 'raxle';
 
   root.SwapData.drive = {
     rules: rules,
@@ -149,23 +169,25 @@
       dead: { symptom: 'Key on. Nothing. Not a click.' },
       nostart: { symptom: 'It cranks and cranks and never fires.' },
       nomove: { symptom: 'The engine revs. The Jeep does not move.' },
-      coolantdump: { symptom: 'Steam from under the hood. The engine has cooked.', minutes: 480, cost: 450, caught: 45 },
-      overheat: { symptom: 'It boiled over. The engine has cooked.', minutes: 480, cost: 450, caught: 30 },
-      oilloss: { symptom: 'Oil light, a knock, then it locks solid.', minutes: 900, cost: 1200, caught: 60 },
-      seize: { symptom: 'No oil pressure. It knocks, then locks solid.', minutes: 900, cost: 1200, caught: 30 },
-      fire: { symptom: 'Smoke, then flames from under the hood. Get out.', minutes: 600, cost: 900 },
-      shaftdrop: { symptom: 'A bang underneath and a horrible flailing. The driveshaft is on the road.', minutes: 180, cost: 220 },
-      transdrop: { symptom: 'The floor kicks, the shifter goes slack and something is dragging.', minutes: 240, cost: 300 },
-      transfail: { symptom: 'A bang, a grinding noise, and no drive.', minutes: 600, cost: 800 },
-      engineshift: { symptom: 'The engine heaves over. The throttle is jammed open.', minutes: 300, cost: 400, caught: 60 },
-      stuck: { symptom: 'You lifted off. It did not.', minutes: 0, cost: 0, caught: 20 },
-      bang: { symptom: 'A bang from the engine and it stops dead.', minutes: 900, cost: 1200 },
-      panstrike: { symptom: 'A crunch from underneath on the bump. Oil is pouring out.', minutes: 240, cost: 260 },
-      hoodup: { symptom: 'The hood flies up against the windshield.', minutes: 120, cost: 180 },
+      coolantdump: { symptom: 'Steam from under the hood. The engine has cooked.', caught: 45 },
+      overheat: { symptom: 'It boiled over. The engine has cooked.', caught: 30 },
+      oilloss: { symptom: 'Oil light, a knock, then it locks solid.', caught: 60 },
+      seize: { symptom: 'No oil pressure. It knocks, then locks solid.', caught: 30 },
+      fire: { symptom: 'Smoke, then flames from under the hood. Get out.' },
+      shaftdrop: { symptom: 'A bang underneath and a horrible flailing. The driveshaft is on the road.' },
+      transdrop: { symptom: 'The floor kicks, the shifter goes slack and something is dragging.' },
+      transfail: { symptom: 'A bang, a grinding noise, and no drive.' },
+      engineshift: { symptom: 'The engine heaves over. The throttle is jammed open.', caught: 60 },
+      stuck: { symptom: 'You lifted off. It did not.', caught: 20 },
+      bang: { symptom: 'A bang from the engine and it stops dead.' },
+      panstrike: { symptom: 'A crunch from underneath on the bump. Oil is pouring out.' },
+      hoodup: { symptom: 'The hood flies up against the windshield.' },
       steerbind: { symptom: 'The steering binds when you turn left.' },
       heavysteer: { symptom: 'The steering is very heavy.' },
       vibration: { symptom: 'Everything shakes once you pass thirty.' },
       lurch: { symptom: 'It lurches every time you touch the pedal.' },
+      pull: { symptom: 'It pulls to one side. The wheel sits crooked to go straight.' },
+      axlesnap: { symptom: 'A crack like a rifle shot from the back axle. No drive.' },
       limp: { symptom: 'Check-engine lamp on. It has no power.' },
       cel: { symptom: 'Check-engine lamp on.' },
       loud: { symptom: 'It is very loud, and you can smell exhaust.' },
@@ -174,7 +196,62 @@
       electrical: { symptom: 'The gauges flicker and the engine keeps cutting out.' },
       gaugesdead: { symptom: 'The gauges read nothing.' }
     },
+    settle: ['e2/mounts', 'e4/skid', 'e5/straps'],
+    breaks: { shaftdrop: 'shaft', transdrop: 'tmount', transfail: 'trans', coolantdump: 'cooked', overheat: 'cooked', oilloss: 'seized', seize: 'seized', bang: 'seized',
+      fire: 'burnt', engineshift: 'mounts', panstrike: 'pan', hoodup: 'hoodbent', axlesnap: 'axle' },
+    crash: {
+      front: [[4, 'bumperF'], [12, 'radiator'], [22, 'frameF']],
+      frontL: [[4, 'fenderL'], [9, 'tierodL'], [18, 'wheelF']],
+      frontR: [[4, 'fenderR'], [9, 'tierodR'], [18, 'wheelF']],
+      sideL: [[5, 'tubL']], sideR: [[5, 'tubR']],
+      rear: [[4, 'bumperR'], [8, 'tailpipe'], [11, 'tank']],
+      rearL: [[5, 'cornerL'], [11, 'axleR']],
+      rearR: [[5, 'cornerR'], [7, 'tailpipe'], [11, 'axleR']],
+      under: [[7, 'tierodL'], [13, 'pan']],
+      bump: [[30, 'tierodR']]
+    },
+    damage: {
+      bumperF: { part: 'front', zone: 'front', cosmetic: true, name: 'Front bumper and grille pushed in', minutes: 45, cost: 60 },
+      fenderL: { part: 'front', zone: 'frontL', cosmetic: true, name: 'Driver-side fender crumpled', minutes: 40, cost: 70 },
+      fenderR: { part: 'front', zone: 'frontR', cosmetic: true, name: 'Passenger-side fender crumpled', minutes: 40, cost: 70 },
+      tubL: { part: 'tub', zone: 'sideL', cosmetic: true, name: 'Driver-side body dented', minutes: 60, cost: 50 },
+      tubR: { part: 'tub', zone: 'sideR', cosmetic: true, name: 'Passenger-side body dented', minutes: 60, cost: 50 },
+      bumperR: { part: 'tub', zone: 'rear', cosmetic: true, name: 'Rear bumper and tailgate bent', minutes: 45, cost: 60 },
+      cornerL: { part: 'tub', zone: 'rearL', cosmetic: true, name: 'Driver-side rear corner pushed in', minutes: 50, cost: 60 },
+      cornerR: { part: 'tub', zone: 'rearR', cosmetic: true, name: 'Passenger-side rear corner pushed in', minutes: 50, cost: 60 },
+      radiator: { part: 'rad', name: 'Radiator pushed back into the fan and holed', effect: 'coolantdump', sev: 'danger', minutes: 120, cost: 260,
+        risk: 'It holds no coolant. The engine cooks in the first few hundred yards.' },
+      frameF: { part: 'frame', name: 'Front frame horns bent', effect: 'pull', dir: -1, sev: 'risk', minutes: 360, cost: 500,
+        risk: 'The front axle no longer sits square. It pulls, and it eats tires.' },
+      tierodL: { part: 'steering', name: 'Tie rod bent, driver side', effect: 'pull', dir: 1, sev: 'risk', minutes: 60, cost: 90,
+        risk: 'The front wheels point different ways. It pulls left and the wheel sits crooked.' },
+      tierodR: { part: 'steering', name: 'Tie rod bent, passenger side', effect: 'pull', dir: -1, sev: 'risk', minutes: 60, cost: 90,
+        risk: 'The front wheels point different ways. It pulls right and the wheel sits crooked.' },
+      wheelF: { part: 'wheels', name: 'Front wheel bent', effect: 'vibration', sev: 'risk', minutes: 30, cost: 120, risk: 'A bent rim shakes the whole Jeep above thirty.' },
+      axleR: { part: 'raxle', name: 'Rear axle shaft bent', effect: 'vibration', sev: 'risk', minutes: 180, cost: 250, risk: 'The wheel wobbles on a bent shaft. It shakes, and the bearing and seal do not last.' },
+      tailpipe: { part: 'exh', name: 'Tailpipe crushed shut', effect: 'limp', sev: 'risk', minutes: 45, cost: 40, risk: 'The engine cannot breathe out. No power, and it runs hot.' },
+      tank: { part: 'tank', name: 'Fuel tank split at the seam', effect: 'fire', sev: 'danger', minutes: 180, cost: 320, risk: 'It drips fuel under a hot exhaust.' },
+      shaft: { part: 'rshaft', name: 'Rear driveshaft bent, U-joints destroyed', effect: 'nomove', sev: 'stop', minutes: 150, cost: 220,
+        risk: 'There is no driveshaft to speak of. Nothing reaches the rear axle.', redo: { stock: ['c7/rstraps'], v8: ['e5/straps'] } },
+      tmount: { part: 'skid', name: 'Transmission mount torn, skid plate hanging', effect: 'nomove', sev: 'stop', minutes: 180, cost: 300,
+        risk: 'The back of the drivetrain is sitting on the road.', redo: { stock: ['e4/skid'], v8: ['e4/skid'] } },
+      trans: { part: 'trans', name: 'Transmission damaged inside', effect: 'nomove', sev: 'stop', minutes: 600, cost: 800, risk: 'It will not take drive.' },
+      cooked: { part: 'engine', name: 'Engine overheated: head gasket gone', effect: 'overheat', sev: 'danger', minutes: 480, cost: 450,
+        risk: 'It pushes its coolant out and overheats again, faster each time.' },
+      seized: { part: 'engine', name: 'Engine seized', effect: 'nostart', sev: 'stop', minutes: 900, cost: 1200, risk: 'The starter cannot turn it.' },
+      burnt: { part: 'engine', name: 'Engine bay wiring burnt', effect: 'nostart', sev: 'stop', minutes: 600, cost: 900, risk: 'Half the harness is melted. Nothing fires.' },
+      mounts: { part: 'mounts', name: 'Engine mounts torn', effect: 'engineshift', sev: 'danger', minutes: 300, cost: 400,
+        risk: 'Nothing holds the engine down. It rolls over the moment you touch the throttle.', redo: { stock: ['c9/smounts'], v8: ['e2/mounts'] } },
+      pan: { part: 'engine', name: 'Oil pan holed', effect: 'oilloss', sev: 'danger', minutes: 240, cost: 260, risk: 'It will not hold oil. Run it and the bearings go.' },
+      hoodbent: { part: 'hood', name: 'Hood hinges bent, windshield cracked', effect: 'hoodup', sev: 'risk', minutes: 120, cost: 180, risk: 'It no longer latches. It will come up again.' },
+      axle: { part: 'raxle', name: 'Rear axle shaft snapped', effect: 'nomove', sev: 'stop', minutes: 180, cost: 350, risk: 'One shaft is in two pieces. The differential just spins the broken side.' }
+    },
     lines: {
+      settled: 'First heat cycle done. Everything has moved a little. Go back over the mounts, the skid plate and the driveshaft with the torque wrench before you take it out again.',
+      crash: 'Stop. Get out and look at what you hit, and what it hit.',
+      axle: 'Easy! That axle was built for half this engine. Hold Shift for a light foot.',
+      lowrange: 'This is low-range ground. Stop, press L, and crawl it.',
+      trail: 'Hill, then the ledge. Low range, light foot, and do not hit the ledge at speed.',
       brief: 'Out of the yard, right onto the road. Forty-five on the straight, stop in the box, easy round the bends, crawl over the bump, back in the garage.',
       blocked: 'Not with my name on the door. Fix what is on that list first.',
       warned: 'Your Jeep, your call. I will leave the tow strap by the door.',

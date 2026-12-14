@@ -195,3 +195,7 @@ svg.bolts g.ro { cursor: default; }
 .drv-result { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100% - 40px)); max-height: calc(100% - 30px); overflow: auto; }
 .drv-result:empty { display: none; }
 @media (max-width: 1000px) { .drv-left { width: 240px; } .drv-mentor { position: absolute; left: 12px; right: 12px; top: auto; bottom: 150px; } }
+.v3d-diag { border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+.v3d-diag p { margin: 0 0 6px; }
+.drv-tasks h3 { margin: 10px 0 2px; font-size: 12px; }
+.drv-keys { font-size: 12px; }

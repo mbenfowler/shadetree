@@ -74,8 +74,18 @@ Before the keys change hands a card shows two lists:
 
 The mentor setting works as it does in the garage: one who stops mistakes keeps the keys while anything would break or strand you, one who checks finished steps tells you everything and lets you go, and one who stays silent says nothing unless asked.
 
-The test is a lap: out of the yard without hitting anything, 45 mph on the straight, stop in the box, hold the road through two bends, cross the speed bump at 15 mph or less, and back into the garage. Whatever is wrong shows up on the way: it will not start, it will not move, it overheats, it loses oil pressure, the driveshaft drops, the throttle sticks. Watch the gauges. Switching the ignition off in time (I) is the difference between a tow and an engine. Damage, tows and fence repairs go on the job's clock, bill and mishap list.
+The test is a lap: out of the yard without hitting anything, 45 mph on the straight, stop in the box, hold the road through two bends, cross the speed bump at 15 mph or less, and back into the garage. Whatever is wrong shows up on the way: it will not start, it will not move, it overheats, it loses oil pressure, the driveshaft drops, the throttle sticks. Watch the gauges. Switching the ignition off in time (I) is the difference between a tow and an engine.
 
-Controls: W or up for gas, S or down for brake and then reverse, A and D or left and right to steer, Space for the handbrake, I for the ignition, C for the camera, R to be put back on the road, Esc to end the drive.
+**Damage follows where and how hard.** A hit is placed on the Jeep (head-on, a front or rear corner, a side, the rear, underneath) and judged by closing speed. Each zone lists what lives there and the speed at which it gives: a head-on tap scuffs the bumper, 12 mph holes the radiator, 22 mph bends the frame horns; a front corner takes the fender and then the tie rod; the rear takes the bumper, the tailpipe, then the fuel tank. Sheet metal bends on the model to match, and a holed radiator starts leaking on the spot.
+
+**Damage stays.** Whatever broke, from a crash or from the work, is still on the Jeep back in the garage. Damaged parts glow red on the Vehicle tab; click one and repair it for time and money. Until then it does its harm on every drive and the mentor lists it at the door. Replacing a part that was bolted on during the swap takes its fasteners out again.
+
+**Diagnosis.** With the mentor who stays silent, the drive ends with symptoms and no causes. They are listed on the Vehicle tab: pick one, click the part you think is behind it, and say so. Right earns score. Wrong costs fifteen minutes. Asking the mentor gives the answer and no credit.
+
+**Heat cycles.** The first drive that gets the swapped engine up to temperature relaxes the mounts, skid plate and U-joint straps. Go back over each bolt with the torque wrench at its figure. Leave it for a second heat cycle and they are loose. The Shakedown step in the plan checks both.
+
+**The trail.** A dirt track leaves the first straight at the TRAIL sign, climbs a hill, crosses a rock ledge and rejoins the road. Rear-wheel drive spins out on the climb; stop and press L for low range. Take the ledge slowly or the underside pays. With the V8 on the stock light-duty rear axle, full throttle in low range on a climb snaps an axle shaft: hold Shift for a light foot.
+
+Controls: W or up for gas, S or down for brake and then reverse, A and D or left and right to steer, Shift for a light foot, Space for the handbrake, L for low range (stopped), I for the ignition, H for the horn, C to switch between the chase and dashboard cameras, R to be put back on the road, Esc to end the drive.
 
 The rules are in `data/drive.js`. They are game values with the same unverified status as everything else.

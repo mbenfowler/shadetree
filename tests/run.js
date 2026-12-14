@@ -560,4 +560,95 @@ test('an unfinished swap: what is missing is certain, what was never checked is 
   assert(!E.driveCheck(ctx, data, st).items.some((i) => i.id.indexOf('mock:') === 0));
 });
 
+test('a hit damages what lives where it landed, and harder hits reach further in', () => {
+  const C = data.drive.crash, Dm = data.drive.damage;
+  Object.keys(C).forEach((zone) => C[zone].forEach((row, i) => { assert(Dm[row[1]], zone + ' names unknown damage ' + row[1]); if (i) assert(row[0] >= C[zone][i - 1][0], zone + ' is not in order of speed'); }));
+  Object.keys(data.drive.breaks).forEach((fx) => { assert(data.drive.effects[fx], fx); assert(Dm[data.drive.breaks[fx]], fx + ' leaves unknown damage'); });
+  Object.keys(Dm).forEach((id) => { const d = Dm[id]; assert(d.name && d.minutes > 0 && d.cost > 0, id); assert(d.cosmetic ? d.zone : data.drive.effects[d.effect] && d.sev && d.risk, id + ' needs a zone or an effect with a risk'); });
+  const at = (zone, mph) => C[zone].filter((r) => mph >= r[0]).map((r) => r[1]);
+  assert.deepStrictEqual(at('front', 3), []);
+  assert.deepStrictEqual(at('front', 8), ['bumperF']);
+  assert.deepStrictEqual(at('front', 15), ['bumperF', 'radiator']);
+  assert.deepStrictEqual(at('rear', 12), ['bumperR', 'tailpipe', 'tank']);
+  assert.deepStrictEqual(at('frontL', 10), ['fenderL', 'tierodL']);
+});
+
+test('damage stays until it is repaired, and the repair is a job', () => {
+  const ctx = E.buildContext(data.defaultProfile, data), st = blank();
+  st.damage = { bumperF: { level: 2, mph: 14, cfg: 'stock' }, radiator: { level: 1, mph: 14, cfg: 'stock' }, shaft: { level: 1, cfg: 'stock' } };
+  const list = E.damageList(ctx, data, st), by = (id) => list.find((x) => x.id === id);
+  assert.strictEqual(by('radiator').part, 's-rad');
+  assert.strictEqual(by('shaft').part, 's-rshaft');
+  assert.strictEqual(by('bumperF').cost, data.drive.damage.bumperF.cost * 2, 'a worse dent costs more');
+  // it turns up before the next drive, on the right part
+  let r = E.driveCheck(ctx, data, st);
+  assert(r.items.some((i) => i.damage === 'radiator' && i.effect === 'coolantdump' && i.part === 's-rad'));
+  assert(r.items.some((i) => i.damage === 'shaft' && i.sev === 'stop'));
+  assert(!r.items.some((i) => i.damage === 'bumperF'), 'a dent does not stop it driving');
+  st.level = 'apprentice'; assert(E.driveCheck(ctx, data, st).blocked);
+  // repair: the bill, and on the swap the fasteners have to go back in
+  const fix = E.repairDamage(ctx, data, st, 'radiator');
+  assert(fix.minutes === 120 && fix.cost === 260 && !fix.redo.length);
+  const v8 = blank(); v8.done = { c9: true, e2: true }; v8.damage = { shaft: { level: 1, cfg: 'v8' }, cooked: { level: 1, cfg: 'stock' } };
+  const g = data.steps.find((x) => x.id === 'e5').fasteners.find((f) => f.id === 'straps');
+  v8.bolts.e5 = { straps: E.newBolts(g, false).map((b) => Object.assign(b, { s: 'in', log: [14], k: [1] })) };
+  const l8 = E.damageList(ctx, data, v8);
+  assert.deepStrictEqual(l8.map((x) => x.id), ['shaft'], 'the cooked original engine left with the original engine');
+  assert.strictEqual(l8[0].part, 'a-rshaft');
+  const fix8 = E.repairDamage(ctx, data, v8, 'shaft');
+  assert.deepStrictEqual(fix8.redo, [g.name]);
+  assert(fix8.bolts.e5.straps.every((b) => b.s === 'out'), 'new shaft: the strap bolts go in again');
+  assert(E.projectIssues(ctx, data, v8).some((i) => i.where === 'Damage'));
+});
+
+test('first heat cycle relaxes the joints; going back over them is the shakedown', () => {
+  const ctx = E.buildContext(data.defaultProfile, data), st = blank();
+  st.done = { c9: true, e2: true };
+  const g = data.steps.find((x) => x.id === 'e5').fasteners.find((f) => f.id === 'straps');
+  st.bolts.e5 = { straps: E.newBolts(g, false).map((b, i) => Object.assign(b, { s: 'in', log: [14], k: [i + 1] })) };
+  assert.strictEqual(E.driveCtx(ctx, data, st).fit['e5/straps'], 'tight');
+  let hc = E.heatCycle(data, st);
+  assert.strictEqual(hc.settled, 8);
+  st.bolts = hc.bolts; st.heat = hc.heat;
+  assert.strictEqual(E.driveCtx(ctx, data, st).fit['e5/straps'], 'settled');
+  assert(E.driveCheck(ctx, data, st).items.some((i) => i.id === 'e5/straps:settled' && i.sev === 'risk' && i.part === 'a-rshaft'));
+  assert.deepStrictEqual(E.physCtx(st).heat, { cycles: 1, pending: 8 });
+  // ignore it for another cycle and it is properly loose
+  const worse = E.heatCycle(data, st);
+  assert.strictEqual(worse.settled, 0);
+  const st2 = Object.assign({}, st, { bolts: worse.bolts, heat: worse.heat });
+  assert.strictEqual(E.driveCtx(ctx, data, st2).fit['e5/straps'], 'loose');
+  // back over them with the torque wrench at the figure
+  const tool = { type: 'torque', socket: g.socket, setting: 14, unit: 'lb-ft' };
+  let bolts = st.bolts.e5.straps;
+  const low = E.actOnBolt(g, bolts, 0, Object.assign({}, tool, { setting: 8 }), { strict: true });
+  assert(!low.ok, 'a mentor who stops mistakes wants it at the figure');
+  for (let i = 0; i < 8; i++) { const r = E.actOnBolt(g, bolts, i, tool, { strict: true }); assert(r.ok, r.text); bolts = r.bolts; }
+  st.bolts.e5.straps = bolts;
+  assert.strictEqual(E.driveCtx(ctx, data, st).fit['e5/straps'], 'tight');
+  assert.strictEqual(E.physCtx(st).heat.pending, 0);
+  // a later cycle does not relax them again
+  assert.strictEqual(E.heatCycle(data, st).settled, 0);
+  const g5 = E.activeSteps(ctx, data.steps).find((x) => x.id === 'g5');
+  assert(g5.checks.filter((c) => c.type === 'phys').every((c) => E.matches(c.needs, E.physCtx(st))));
+});
+
+test('every fault points at a part, so symptoms can be traced', () => {
+  const ctx = E.buildContext(data.defaultProfile, data), st = blank(), ids = new Set(data.modelParts.map((p) => p.id));
+  st.done = { c9: true, e2: true };
+  const r = E.driveCheck(ctx, data, st, () => 0);
+  r.items.concat(r.unsure).forEach((i) => assert(ids.has(i.part), (i.id || i.label) + ' points at unknown part ' + i.part));
+  r.effects.forEach((e) => assert(ids.has(e.part), e.id + ' has no part'));
+  const part = (id) => r.items.find((i) => i.id === id).part;
+  assert.strictEqual(part('e5/straps:out'), 'a-rshaft');
+  assert.strictEqual(part('hoses'), 'n-rad');
+  assert.strictEqual(part('d35'), 'raxle');
+  // finding faults without being told is worth points
+  const base = E.score(ctx, data, st).total;
+  st.diagnosed = 2;
+  const sc = E.score(ctx, data, st);
+  assert(sc.lines.some((l) => l.label === 'Faults found from symptoms' && l.points === 2));
+  assert(sc.total >= base);
+});
+
 console.log('\n' + passed + ' tests passed');
