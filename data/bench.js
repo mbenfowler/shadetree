@@ -185,7 +185,15 @@
     heat: 'Heat, not force. Let it glow, then ease it.',
     clean: 'Dry underneath and a steady idle. That is how it is supposed to go.',
     rough: 'Listen to it. It is telling you what you did.',
-    repair: 'Fixed. That one was tuition.'
+    repair: 'Fixed. That one was tuition.',
+    mishap: {
+      spray: 'Fuel under pressure finds eyes. Glasses on, and bleed it at the port next time.',
+      spill: 'That is a gallon of coolant on my floor. Drain first. And mop it before the dog finds it.',
+      'spark-off': 'Negative first. Always. That spark could have been the battery.',
+      'spark-on': 'Positive on first, negative last. Same rule, backwards.',
+      hot: 'Battery off before you touch a harness. Computers do not like surprises.',
+      untagged: 'No tag. So in three weeks you will be guessing which plug went where.'
+    }
   };
   parts.forEach(function (p) {
     if (GASKET[p.id]) p.gasket = GASKET[p.id];

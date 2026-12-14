@@ -53,3 +53,10 @@ Everything hands-on is done in 3D on the Vehicle tab, in the "Right now" view. T
 The Garage tab saves the whole project to a file and loads it back.
 
 Socket sizes, seized bolts, symptoms, minutes and dollar figures are game drafts in `data/steps.js`, `data/bench.js` and `js/engine.js`, with the same unverified status as the torque specs.
+
+## Teardown, connections, mock-up and score
+
+- **Teardown is real work.** The radiator, exhaust, driveshafts, transfer case, gearbox, engine mounts and old brackets on the Jeep have fasteners to undo. Parts stack: the gearbox will not come out before the transfer case, or the engine before the gearbox.
+- **Connections** are the coloured balls on the model: battery cables, harness plugs, hoses, the fuel line, ground straps, oxygen sensors. Click them with Hand; Number tape tags a plug first. Doing one unsafely (positive cable first, a hose before draining, a fuel line under pressure) is a mishap that costs time and points. A part will not lift out while anything is still connected to it.
+- **Mock-up** is a view of its own. Move and tilt the engine with the buttons or the arrow keys and Q/E until every clearance is good, then tack the brackets. A bad position can be tacked above the strict mentor level, and is reported later. The clearance numbers are an invented model with real trade-offs, in `data/model.js`.
+- **Scorecard** tab: 100 minus points for time over par, wasted money, repairs, mishaps and faults left in finished steps. Par times and penalties are game values in `js/engine.js`.

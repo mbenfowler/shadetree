@@ -35,27 +35,36 @@
     if (fast) {
       tb = [{ step: fast.bell[0], group: fast.bell[1], place: [{ c: [bellFront - 0.4, 26, 0], r: 8.9, n: [-1, 0, 0], count: 6 }] }];
       if (fast.conv) tb.push({ step: fast.conv[0], group: fast.conv[1], place: [row([25, 17.3, -2], [0, 0, 2], [0, -1, 0], 3)] });
-      cb = [{ step: fast.tcase[0], group: fast.tcase[1], place: [{ c: [tcFront + 0.1, 26, 0], r: 5.4, n: [1, 0, 0], count: 6 }] }];
-      sb = [{ step: 'e5', group: 'straps', place: [row([tcRear - 2.9, 23.7, -1.2], [0, 0, 2.4], [0, -1, 0], 2), row([tcRear - 1.5, 23.7, -1.2], [0, 0, 2.4], [0, -1, 0], 2),
+      // nuts along the underside of the joint, reached from below once the skid plate is off
+      cb = [{ step: fast.tcase[0], group: fast.tcase[1], place: [row([tcFront + 0.8, 21.45, -3.75], [0, 0, 1.5], [0, -1, 0], 6)] }];
+      sb = fast.stock ? [{ step: 'c7', group: 'rstraps', asFound: true, place: [row([-39.6, 13.9, -1.2], [0, 0, 2.4], [0, -1, 0], 2), row([-38.3, 13.9, -1.2], [0, 0, 2.4], [0, -1, 0], 2)] }] :
+        [{ step: 'e5', group: 'straps', place: [row([tcRear - 2.9, 23.7, -1.2], [0, 0, 2.4], [0, -1, 0], 2), row([tcRear - 1.5, 23.7, -1.2], [0, 0, 2.4], [0, -1, 0], 2),
         row([-39.6, 13.9, -1.2], [0, 0, 2.4], [0, -1, 0], 2), row([-38.3, 13.9, -1.2], [0, 0, 2.4], [0, -1, 0], 2)] }];
     }
-    var ready = !!fast;
+    var fb = fast && fast.stock ? [{ step: 'c7', group: 'fstraps', asFound: true, place: [row([38.7, 13.9, -9.2], [0, 0, 2.4], [0, -1, 0], 2), row([40, 13.9, -9.2], [0, 0, 2.4], [0, -1, 0], 2)] }] : null;
+    if (fast && fast.stock) { tb[0].asFound = true; tb[0].tight = true; cb[0].asFound = true; }
+    var ready = !!fast && !fast.stock;
     return {
       trans: { id: prefix + 'trans', name: name, system: 'Drivetrain', when: when, installedBy: installTrans, showWhenReady: ready, bolts: tb, pull: [0, -4, 45], shapes: transShapes },
       tcase: { id: prefix + 'tcase', name: 'Transfer case', system: 'Drivetrain', when: when, installedBy: installCase, showWhenReady: ready, bolts: cb, pull: [-10, -4, 45],
         shapes: [box([(tcFront + tcRear) / 2, 24.5, -2.5], [13, 10, 13], C.alu), cyl([tcRear - 1.5, 26, 0], 2.2, 3, 'x', C.trans)] },
       rear: { id: prefix + 'rshaft', name: 'Rear driveshaft', system: 'Driveline', when: when, installedBy: 'e5', showWhenReady: ready, bolts: sb, pull: [0, -8, 40],
         shapes: [tube([tcRear - 3, 26, 0], [-37, 16.5, 0], 1.4, C.shaft)] },
-      front: { id: prefix + 'fshaft', name: 'Front driveshaft', system: 'Driveline', when: when, installedBy: 'e5', showWhenReady: ready, pull: [0, -8, -40],
+      front: { id: prefix + 'fshaft', name: 'Front driveshaft', system: 'Driveline', when: when, installedBy: 'e5', showWhenReady: ready, bolts: fb, pull: [0, -8, -40],
         shapes: [tube([tcFront, 22, -7.5], [38, 16.5, -8], 1.2, C.shaft)] }
     };
   }
 
-  var stockLine = driveline('s-', 'Five-speed manual gearbox', 7, 16.5, 0, null, null, null, false);
+  var stockLine = driveline('s-', 'Five-speed manual gearbox', 7, 16.5, 0, null, null, null, false, { stock: true, bell: ['c8', 'sbell'], tcase: ['c8', 'stcase'] });
   var autoLine = driveline('a-', 'Four-speed automatic', 7, 20, 3, AUTO, 'e1', 'e3', true, { bell: ['e1', 'bell'], conv: ['e1', 'conv'], tcase: ['e3', 'tcase'] });
   var manLine = driveline('m-', 'Five-speed manual with adapter bellhousing', 8, 16.5, 0, MANUAL, 'e1m', 'e3m', false, { bell: ['e1m', 'bellm'], tcase: ['e3m', 'tcasem'] });
 
   function describe(part, extra) { return Object.assign(part, extra); }
+
+  // Electrical connectors come apart and go together with the battery off.
+  var HOT = { 'link.bat-neg': 'off' };
+  var HOT_WHY = { stop: 'Battery negative off first.', mishap: { id: 'hot', text: 'A harness connector was handled with the battery still connected.', minutes: 5 } };
+  var WET_WHY = { stop: 'Drain the coolant first.', mishap: { id: 'spill', text: 'Radiator hose pulled with the system full: coolant all over the floor.', minutes: 20 } };
 
   var parts = [
     // ---------- chassis: always there ----------
@@ -81,8 +90,14 @@
       shapes: [box([-57, 23, 0], [9, 9, 24], C.fuel)] },
     { id: 'battery', name: 'Battery', system: 'Electrical', stock: true, pull: [0, 20, 0], steps: ['c1', 'f4'], rules: ['harness'],
       about: 'Disconnected first, negative cable first. New ground straps run from here to the engine and frame.',
-      shapes: [box([30, 44, 18], [9, 7, 7], C.elec)] },
-    { id: 'skid', name: 'Skid plate and transmission mount', system: 'Drivetrain', stock: true, removedBy: 'c8', installedBy: 'e4', showWhenReady: true, pull: [0, -14, 0], steps: ['c8', 'e4'],
+      shapes: [box([30, 44, 18], [9, 7, 7], C.elec)],
+      links: [
+        { id: 'bat-neg', name: 'Battery negative cable', kind: 'power', start: 'on', at: [27.5, 48.2, 18], onNeeds: { 'link.bat-pos': 'on' },
+          onWhy: { stop: 'Positive on first. Negative goes on last.', mishap: { id: 'spark-on', text: 'Negative cable went on first: sparks when the positive touched down.', minutes: 5 } } },
+        { id: 'bat-pos', name: 'Battery positive cable', kind: 'power', start: 'on', at: [32.5, 48.2, 18], offNeeds: { 'link.bat-neg': 'off' },
+          offWhy: { stop: 'Negative first. A wrench on the positive that touches the body welds itself there.', mishap: { id: 'spark-off', text: 'Positive cable pulled first: the wrench arced against the fender.', minutes: 5 } } }
+      ] },
+    { id: 'skid', name: 'Skid plate and transmission mount', system: 'Drivetrain', stock: true, removedBy: 'c8', installedBy: 'e4', showWhenReady: true, pull: [0, -15, -78], steps: ['c8', 'e4'],
       about: 'Carries the back of the transmission. Six bolts into threaded inserts in the frame, and the inserts seize. It comes off to drop the drivetrain and has to be modified for the new mount position.',
       bolts: [{ step: 'e4', group: 'skid', asFound: true, seized: [0, 3], heatOk: true, tight: true,
         place: [row([-11, 16.7, -13.5], [14, 0, 0], [0, -1, 0], 3), row([-11, 16.7, 13.5], [14, 0, 0], [0, -1, 0], 3)] }],
@@ -103,17 +118,40 @@
     { id: 's-engine', name: 'Original 4.0L inline six', system: 'Engine', stock: true, removedBy: 'c9', pull: [25, 45, 0], steps: ['c3', 'c4', 'c5', 'c9'],
       about: 'Long and narrow, with intake and exhaust both on the driver side. Sell it complete; these engines have a following.',
       shapes: [box([42, 33, 0], [30, 18, 10], C.stock), box([42, 44.5, 0], [29, 5, 8], C.stock), box([42, 37, -7.5], [24, 8, 5], C.alu),
-        box([33.5, 20.5, 0], [13, 7, 9], C.frame), box([48.5, 22.5, 0], [17, 3, 9], C.frame), box([58.5, 33, 0], [3, 14, 16], C.alu)] },
+        box([33.5, 20.5, 0], [13, 7, 9], C.frame), box([48.5, 22.5, 0], [17, 3, 9], C.frame), box([58.5, 33, 0], [3, 14, 16], C.alu)],
+      under: ['s-trans'],
+      bolts: [{ step: 'c9', group: 'smounts', asFound: true, tight: true, place: [row([42, 28.05, -11.6], [0, 0, 0], [0, 1, 0], 1), row([42, 28.05, 11.6], [0, 0, 0], [0, 1, 0], 1)] }],
+      links: [
+        { id: 'plug-a', name: 'Main engine harness plug', kind: 'plug', start: 'on', tag: true, at: [28, 44.8, 3.5], offNeeds: HOT, offWhy: HOT_WHY },
+        { id: 'plug-b', name: 'Injector harness plug', kind: 'plug', start: 'on', tag: true, at: [40, 47.8, -2], offNeeds: HOT, offWhy: HOT_WHY },
+        { id: 'plug-c', name: 'Sensor harness plug', kind: 'plug', start: 'on', tag: true, at: [52, 47.8, 2.5], offNeeds: HOT, offWhy: HOT_WHY },
+        { id: 'fuel-old', name: 'Fuel line at the rail', kind: 'fuel', start: 'on', at: [36, 41.6, -10.6], offNeeds: { 'flag.fuelRelieved': true },
+          offWhy: { stop: 'Relieve the pressure at the test port first.', mishap: { id: 'spray', text: 'Fuel line opened under pressure: fuel sprayed across the engine bay.', minutes: 20 } } },
+        { id: 'gnd-old', name: 'Ground strap to the firewall', kind: 'ground', start: 'on', at: [27.2, 39, -4.2] }
+      ],
+      actions: [
+        { id: 'relieve', label: 'Relieve fuel pressure at the test port, rag around it', when: { not: { 'flag.fuelRelieved': true } }, set: { fuelRelieved: true }, minutes: 3, text: 'A short hiss into the rag. The rail is dead.' },
+        { id: 'cap', label: 'Cap the open fuel line', when: { 'link.fuel-old': 'off', not: { 'flag.fuelCapped': true } }, set: { fuelCapped: true }, minutes: 1, text: 'Capped.' }
+      ] },
     { id: 's-mounts', name: 'Original engine mounts', system: 'Mounts', stock: true, removedBy: 'c10', pull: [0, -10, 0], steps: ['c10'],
       about: 'The old frame brackets usually have to come off to make room for the new ones.',
-      shapes: [box([42, 26, 9.5], [4, 4, 8], C.frame), box([42, 26, -9.5], [4, 4, 8], C.frame)] },
-    { id: 's-rad', name: 'Original radiator and engine-driven fan', system: 'Cooling', stock: true, removedBy: 'c4', pull: [0, 30, 0], steps: ['c4'], rules: ['radiator', 'fan'],
+      shapes: [box([42, 26, 9.5], [4, 4, 8], C.frame), box([42, 26, -9.5], [4, 4, 8], C.frame)],
+      under: ['s-engine'],
+      bolts: [{ step: 'c10', group: 'sbrackets', asFound: true, place: [row([40.5, 27.55, -15], [3, 0, 0], [0, 1, 0], 2), row([40.5, 27.55, 15], [3, 0, 0], [0, 1, 0], 2)] }] },
+    { id: 's-rad', name: 'Original radiator and engine-driven fan', system: 'Cooling', stock: true, removedBy: 'c4', pull: [-20, -22, 72], steps: ['c4'], rules: ['radiator', 'fan'],
       about: 'Too small for the V8 and its hose connections are in the wrong places.',
-      shapes: [box([63, 37, 0], [2.5, 22, 22], C.rad), cyl([60.5, 34, 0], 8, 1, 'x', C.alu)] },
-    { id: 's-exh', name: 'Original exhaust', system: 'Exhaust', stock: true, removedBy: 'c6', pull: [0, -10, 30], steps: ['c6'],
+      shapes: [box([63, 37, 0], [2.5, 22, 22], C.rad), cyl([60.5, 34, 0], 8, 1, 'x', C.alu)],
+      bolts: [{ step: 'c4', group: 'radbolts', asFound: true, place: [row([63, 48, -9], [0, 0, 6], [0, 1, 0], 4)] }],
+      links: [
+        { id: 'hose-up-old', name: 'Upper radiator hose', kind: 'hose', start: 'on', at: [63, 45, 11.7], offNeeds: { 'flag.drained': true }, offWhy: WET_WHY },
+        { id: 'hose-low-old', name: 'Lower radiator hose', kind: 'hose', start: 'on', at: [63, 28.5, 11.7], offNeeds: { 'flag.drained': true }, offWhy: WET_WHY }
+      ],
+      actions: [{ id: 'drain', label: 'Drain the coolant into a pan', when: { not: { 'flag.drained': true } }, set: { drained: true }, minutes: 10, text: 'Drained into the pan. Lid on, and away from pets.' }] },
+    { id: 's-exh', name: 'Original exhaust', system: 'Exhaust', stock: true, removedBy: 'c6', pull: [0, -12, -80], steps: ['c6'],
       about: 'Comes off before the transmission can drop. Soak the fasteners first.',
       shapes: [tube([32, 33, -10], [22, 17.5, -10], 1.2, C.exh), tube([22, 17.5, -10], [-22, 19, 12], 1.2, C.exh),
-        tube([-22, 19, 12], [-46, 24, 12], 1.2, C.exh), tube([-46, 24, 12], [-62, 20, 12], 1.2, C.exh), cyl([-4, 18.5, 3], 3, 12, 'x', C.exh)] },
+        tube([-22, 19, 12], [-46, 24, 12], 1.2, C.exh), tube([-46, 24, 12], [-62, 20, 12], 1.2, C.exh), cyl([-4, 18.5, 3], 3, 12, 'x', C.exh)],
+      bolts: [{ step: 'c6', group: 'exhflange', asFound: true, seized: [0, 1], heatOk: true, place: [row([29.9, 31, -11.25], [1.6, 0, 0], [0, 0, -1], 2)] }] },
     describe(stockLine.trans, { stock: true, installedBy: null, removedBy: 'c8', when: null, steps: ['c8'],
       about: 'Comes out with the transfer case. If you are fitting the automatic it does not go back.' }),
     describe(stockLine.tcase, { name: 'Transfer case, original position', stock: true, installedBy: null, removedBy: 'c8', when: null, steps: ['c8'],
@@ -135,22 +173,29 @@
         { step: 'e2', group: 'mounts', place: [row([39.05, 25.5, -11], [0, 0, 0], [1, 0, 0], 1), row([39.05, 25.5, 11], [0, 0, 0], [1, 0, 0], 1)] }],
       about: 'Plates on the block and brackets on the frame. Where these go decides every other clearance, so they are tacked first and welded last.',
       shapes: [box([37, 25.5, 9.5], [4, 4, 8], C.shaft), box([37, 25.5, -9.5], [4, 4, 8], C.shaft)] },
-    { id: 'n-rad', name: 'Swap radiator and electric fan', system: 'Cooling', installedBy: 'f1', pull: [0, 30, 0], steps: ['f1'], rules: ['radiator', 'fan'],
+    { id: 'n-rad', name: 'Swap radiator and electric fan', system: 'Cooling', installedBy: 'f1', showWhenReady: true,
+      links: [{ id: 'hose-up', name: 'Upper radiator hose', kind: 'hose', start: 'off', at: [63, 46, 13.7] }, { id: 'hose-low', name: 'Lower radiator hose', kind: 'hose', start: 'off', at: [63, 28, 13.7] }], pull: [0, 30, 0], steps: ['f1'], rules: ['radiator', 'fan'],
       about: 'Bigger core, both hose connections on the passenger side, and a small port for the steam line.',
       shapes: [box([63, 37, 0], [3, 23, 26], C.rad), cyl([60, 37, 0], 8.5, 1.5, 'x', C.frame)] },
-    { id: 'steam', name: 'Steam vent line', system: 'Cooling', installedBy: 'f1', pull: [0, 12, 0], steps: ['f1'], rules: ['steam'],
+    { id: 'steam', name: 'Steam vent line', system: 'Cooling', installedBy: 'f1', showWhenReady: true,
+      links: [{ id: 'steam', name: 'Steam vent line at the radiator port', kind: 'hose', start: 'off', at: [62, 48.3, 10] }], pull: [0, 12, 0], steps: ['f1'], rules: ['steam'],
       about: 'A thin hose from the front of the cylinder heads to the radiator. It must run uphill the whole way and must never be capped.',
       shapes: [tube([47, 38, 5], [54, 46, 9], 0.4, C.fuel), tube([54, 46, 9], [62, 47.5, 10], 0.4, C.fuel)] },
-    { id: 'n-exh', name: 'Custom exhaust with catalytic converters', system: 'Exhaust', installedBy: 'f3', pull: [0, -10, 30], steps: ['f3'], rules: ['exhaust', 'emis-equipment'],
+    { id: 'n-exh', name: 'Custom exhaust with catalytic converters', system: 'Exhaust', installedBy: 'f3', showWhenReady: true,
+      links: [{ id: 'o2-1', name: 'Oxygen sensor, driver side, before the converter', kind: 'plug', start: 'off', at: [20.5, 19.6, -11] }, { id: 'o2-2', name: 'Oxygen sensor, driver side, after the converter', kind: 'plug', start: 'off', at: [8, 19.6, -11] },
+        { id: 'o2-3', name: 'Oxygen sensor, passenger side, before the converter', kind: 'plug', start: 'off', at: [20.5, 19.6, 11] }, { id: 'o2-4', name: 'Oxygen sensor, passenger side, after the converter', kind: 'plug', start: 'off', at: [8, 19.8, 11.3] }], pull: [0, -10, 30], steps: ['f3'], rules: ['exhaust', 'emis-equipment'],
       about: 'One pipe down from each side, a converter in each, then joined. Oxygen sensors go before and after each converter.',
       shapes: [tube([30, 27, 12], [20, 18, 11], 1.2, C.exh), tube([30, 27, -12], [20, 18, -11], 1.2, C.exh),
         cyl([14, 18, 11], 2.6, 9, 'x', C.alu), cyl([14, 18, -11], 2.6, 9, 'x', C.alu), tube([20, 18, -11], [9, 18, -11], 1.2, C.exh),
         tube([9, 18, -11], [-22, 19, 12], 1.2, C.exh), tube([20, 18, 11], [-22, 19, 12], 1.2, C.exh),
         tube([-22, 19, 12], [-46, 24, 12], 1.3, C.exh), tube([-46, 24, 12], [-62, 20, 12], 1.3, C.exh)] },
-    { id: 'pcm', name: 'Engine computer and harness', system: 'Electrical', installedBy: 'f4', pull: [0, 18, 0], steps: ['f4', 'f5'], rules: ['harness', 'vats', 'speed-signal'],
+    { id: 'pcm', name: 'Engine computer and harness', system: 'Electrical', installedBy: 'f4', showWhenReady: true,
+      links: [{ id: 'pcm-main', name: 'Harness plug at the computer', kind: 'plug', start: 'off', at: [25.9, 45, 11], onNeeds: HOT, onWhy: HOT_WHY },
+        { id: 'gnd-frame', name: 'Ground strap, engine to frame', kind: 'ground', start: 'off', at: [43, 28.2, 15] }, { id: 'gnd-body', name: 'Ground strap, engine to body', kind: 'ground', start: 'off', at: [26.4, 40, 6] }], pull: [0, 18, 0], steps: ['f4', 'f5'], rules: ['harness', 'vats', 'speed-signal'],
       about: 'Mounted high on the firewall away from heat and water. It must be reprogrammed before the engine will run in this Jeep.',
       shapes: [box([24.5, 45, 11], [2, 7, 8], C.elec), tube([25, 43, 8], [36, 44, 3], 0.6, C.elec)] },
-    { id: 'fuelreg', name: 'Fuel pressure regulator and line', system: 'Fuel', installedBy: 'f2', pull: [0, -10, -20], steps: ['f2', 'g2'], rules: ['fuel-pressure', 'fuel-return'],
+    { id: 'fuelreg', name: 'Fuel pressure regulator and line', system: 'Fuel', installedBy: 'f2', showWhenReady: true,
+      links: [{ id: 'fuel-new', name: 'Fuel line at the rail', kind: 'fuel', start: 'off', at: [30, 42.6, -5] }, { id: 'purge', name: 'Purge line at the canister', kind: 'hose', start: 'off', at: [-44, 29, -12] }], pull: [0, -10, -20], steps: ['f2', 'g2'], rules: ['fuel-pressure', 'fuel-return'],
       about: 'Raises pressure to what the V8 expects. Measured at the rail before first start.',
       shapes: [cyl([-44, 27, -12], 1.6, 6, 'x', C.fuel), tube([-52, 25, -10], [-44, 27, -12], 0.45, C.fuel),
         tube([-41, 27, -12], [24, 29, -12], 0.45, C.fuel), tube([24, 29, -12], [30, 42, -5], 0.45, C.fuel)] },
@@ -175,7 +220,28 @@
     describe(manLine.front, { name: 'Front driveshaft, refitted or remade', steps: ['e5'], rules: ['shafts-length'], about: 'Close to the original length. Measure before reusing the old one.' })
   ];
 
-  var data = { modelParts: parts };
+  // What is in the way of what, coming out.
+  var STACK = { 's-tcase': ['skid', 's-rshaft', 's-fshaft'], 's-trans': ['s-tcase'] };
+  parts.forEach(function (p) { if (STACK[p.id]) p.under = STACK[p.id]; });
+
+  // Mock-up: how each clearance changes as the engine is moved. dx = inches forward, dy = inches up, tilt = degrees, rear down.
+  // A GAME model built to have real trade-offs. Every number is invented; measure the real thing.
+  var mockup = {
+    range: { dx: [-2, 3], dy: [-1, 2], tilt: [0, 6] }, step: { dx: 0.25, dy: 0.25, tilt: 0.5 }, pivot: [37, 27, 0],
+    moves: ['v8', 'a-trans', 'm-trans', 'n-mounts'],
+    shows: ['v8', 'a-trans', 'm-trans', 'n-mounts', 'n-rad'],
+    checks: [
+      { id: 'firewall', label: 'Engine to firewall', base: 1.5, dx: 1, dy: 0, tilt: -0.15, min: 1, part: 'tub', fail: 'The back of the engine touches the firewall.' },
+      { id: 'pan', label: 'Oil pan to front axle, suspension compressed', base: 0.5, dx: -0.3, dy: 1, tilt: 0, min: 1, part: 'faxle', fail: 'The oil pan hits the front axle when the suspension compresses.' },
+      { id: 'hood', label: 'Intake to hood', base: 1.5, dx: 0, dy: -1, tilt: 0, min: 0.5, part: 'hood', fail: 'The hood will not close over the intake.' },
+      { id: 'steer', label: 'Driver-side manifold to steering shaft', base: 0.6, dx: 0.35, dy: -0.2, tilt: 0, min: 0.75, part: 'steering', fail: 'The steering shaft rubs on the driver-side exhaust manifold.' },
+      { id: 'rad', label: 'Room for the radiator and fan', base: 4, dx: -1, dy: 0, tilt: 0, min: 2.5, part: 'n-rad', fail: 'There is no room left for the radiator and fan.' },
+      { id: 'tunnel', label: 'Transmission to floor tunnel', base: 0.75, dx: 0, dy: -1, tilt: 0.2, min: 0.5, part: 'tub', fail: 'The transmission knocks on the floor tunnel.' },
+      { id: 'angle', label: 'Driveline tilt', base: 0, dx: 0, dy: 0, tilt: 1, min: 3, max: 5, unit: 'deg', part: null, fail: 'The driveline angle is wrong and it will vibrate.' }
+    ]
+  };
+
+  var data = { modelParts: parts, mockup: mockup };
   root.SwapData = root.SwapData || {};
   Object.assign(root.SwapData, data);
   if (typeof module !== 'undefined' && module.exports) module.exports = data;

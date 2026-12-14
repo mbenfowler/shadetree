@@ -162,3 +162,4 @@ svg.bolts g.ro { cursor: default; }
 .v3d-mentor { position: absolute; top: 12px; left: 424px; right: 354px; pointer-events: none; }
 .v3d-mentor .card { margin-top: 0; }
 @media (max-width: 1000px) { .v3d-mentor { position: static; margin-top: 10px; } }
+.v3d-row button + button { margin-left: 6px; }

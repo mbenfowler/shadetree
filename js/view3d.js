@@ -12,12 +12,14 @@ window.ShadetreeView = (function () {
   var view = { scene: 'vehicle', mode: 'now', seeThrough: true, explode: 0, selected: null, hover: null, hoverBolt: null,
     group: null, pulled: {}, hidden: {}, cams: {}, toast: null, report: null, showCauses: false,
     tool: { type: 'ratchet', socket: '10', setting: 18, unit: 'lb-ft', ext: false }, say: null, tipIdx: {}, seen: {}, run: null, sound: true };
-  var MODES = [['before', 'As it sits'], ['now', 'Right now'], ['after', 'Finished']];
+  var MODES = [['before', 'As it sits'], ['now', 'Right now'], ['mock', 'Mock-up'], ['after', 'Finished']];
+  var LINKCOLOR = { plug: 0x3fbf7f, hose: 0x3f86c9, fuel: 0xd04a3a, power: 0xe6c530, ground: 0xb07a40 };
+  var NOTE = 'Schematic only: shapes and positions are approximate. Drag to orbit, scroll to zoom, right-drag to pan.';
   var SCENES = { vehicle: { label: 'Whole vehicle', cam: [118, 78, 132], target: [5, 26, 0], center: [5, 20, 0], spread: 42 },
     bench: { label: 'Engine on the bench', cam: [78, 50, -44], target: [37, 28, 0], center: [37, 27, 0], spread: 13 } };
   var BOLT = { bolt: { r: 0.72, h: 0.55 }, sensor: { r: 0.8, h: 1.5 }, plug: { r: 0.45, h: 1.9 } };
   var COLOR = { fresh: 0xb9bec6, found: 0x7d7468, oiled: 0x3f86c9, hand: 0xe6e9ee, hole: 0x0d0e10, part: 0xf0a030, full: 0x4fb477, bad: 0xe5534b, prep: 0x5b7fe0, heat: 0xff6a2a };
-  var TOOLS = [['hand', 'Hand'], ['ratchet', 'Ratchet'], ['breaker', 'Breaker bar'], ['torque', 'Torque wrench'], ['oil', 'Penetrating oil'], ['heat', 'Torch'], ['locker', 'Thread locker']];
+  var TOOLS = [['hand', 'Hand'], ['ratchet', 'Ratchet'], ['breaker', 'Breaker bar'], ['torque', 'Torque wrench'], ['oil', 'Penetrating oil'], ['heat', 'Torch'], ['locker', 'Thread locker'], ['tag', 'Number tape']];
   var LEVELS = [['apprentice', 'stops mistakes'], ['journeyman', 'checks finished steps'], ['master', 'stays silent']];
 
   function esc(s) {
@@ -57,6 +59,9 @@ window.ShadetreeView = (function () {
 
   function present(part, snap) {
     if (sceneOf(part) !== view.scene) return false;
+    if (view.mode === 'mock') {   // the bare bay with the new engine hanging in it
+      return E.matches(part.when, snap.ctx) && (D.mockup.shows.indexOf(part.id) !== -1 || (!!part.stock && !part.removedBy));
+    }
     if (working() && view.scene === 'bench') {
       // on the bench, what you see is what is physically there: donor parts always, new parts once their step is open
       if (!E.matches(part.when, snap.ctx)) return false;
@@ -152,7 +157,7 @@ window.ShadetreeView = (function () {
     scene.add(sun);
     scene.add(new THREE.GridHelper(480, 40, 0x3a424e, 0x242a33));
 
-    var groups = {}, pickable = [], bolts = [];
+    var groups = {}, pickable = [], bolts = [], links = [];
     D.modelParts.forEach(function (part) {
       var conf = SCENES[sceneOf(part)];
       var g = new THREE.Group();
@@ -184,6 +189,15 @@ window.ShadetreeView = (function () {
           bolts.push(m);
         });
       });
+      // connectors, hoses, cables and straps: a ball you click with your hand
+      (part.links || []).forEach(function (link) {
+        var m = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 10), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+        m.position.set(link.at[0], link.at[1], link.at[2]);
+        m.userData = { id: part.id, link: link };
+        g.add(m);
+        pickable.push(m);
+        links.push(m);
+      });
       scene.add(g);
       groups[part.id] = g;
     });
@@ -210,7 +224,7 @@ window.ShadetreeView = (function () {
     spec.visible = false;
     scene.add(spec);
 
-    S = { renderer: renderer, scene: scene, camera: camera, controls: controls, groups: groups, pickable: pickable, bolts: bolts,
+    S = { renderer: renderer, scene: scene, camera: camera, controls: controls, groups: groups, pickable: pickable, bolts: bolts, links: links,
       ray: new THREE.Raycaster(), down: null, wrench: wrench, grip: grip, spec: spec, specCanvas: specCanvas, specText: '', specAt: null,
       anims: [], off: {} };
     applyCamera();
@@ -224,18 +238,22 @@ window.ShadetreeView = (function () {
       if (moved > 6) return;
       var hit = pick(e);
       if (hit && hit.bolt) clickBolt(hit.bolt, hit.id);
+      else if (hit && hit.link) clickLink(hit.link, hit.id);
       else { view.selected = hit ? hit.id : null; view.group = null; refresh(); }
     });
     el.addEventListener('pointermove', function (e) {
       if (e.buttons) return;
-      var hit = pick(e), id = hit ? hit.id : null, bolt = hit ? hit.bolt || null : null;
-      if (id !== view.hover || bolt !== view.hoverBolt) {
-        view.hover = id; view.hoverBolt = bolt;
+      var hit = pick(e), id = hit ? hit.id : null, bolt = hit ? hit.bolt || null : null, link = hit ? hit.link || null : null;
+      if (id !== view.hover || bolt !== view.hoverBolt || link !== view.hoverLink) {
+        view.hover = id; view.hoverBolt = bolt; view.hoverLink = link;
+        var note = host && host.querySelector('.v3d-note');
+        if (note) note.textContent = link ? link.name + (E.linkOn(link, api.state()) ? ': connected' : ': apart') + '. Click with Hand.' : NOTE;
         el.style.cursor = id ? 'pointer' : 'grab';
         paint();
       }
     });
     window.addEventListener('resize', resize);
+    window.addEventListener('keydown', onKey);
   }
 
   function applyCamera() {
@@ -249,6 +267,7 @@ window.ShadetreeView = (function () {
     if (name === view.scene) return;
     if (S) view.cams[view.scene] = { p: S.camera.position.toArray(), t: S.controls.target.toArray() };
     view.scene = name; view.selected = null; view.group = null; view.hover = null;
+    if (name === 'bench' && view.mode === 'mock') view.mode = 'now';
     if (S) applyCamera();
   }
 
@@ -345,14 +364,70 @@ window.ShadetreeView = (function () {
     else if (r.ok && tool.type === 'heat') sayOnce('heat', m.heat);
     animate(mesh, r.anim || (r.ok ? 'turn' : 'deny'));
     var text = r.text, kind = r.kind === 'ok' ? 'ok' : 'bad';
-    if (r.ok && E.groupComplete(g, r.bolts)) text = g.name + ': every one has had its passes.';
+    if (r.ok && E.groupComplete(g, r.bolts)) text = g.name + (g.remove ? ': all out.' : ': every one has had its passes.');
     toast(text, kind);
     // smart parts: the moment the last fastener is out, the part comes off by itself
     if (r.ok && r.anim === 'loosen' && snap.st.smart && bolted(part) && !snap.off[hostId]) {
-      if (liftOff(part, snapshot(), true)) toast('The ' + lower(part.name) + ' is free. Lifted off and set aside.', 'ok');
+      var s2 = snapshot(), can = E.canLift(part, D, s2.byId, s2.st, function (id) { var p = partById(id); return !!p && isOn(p, s2); });
+      if (can.ok) { liftOff(part, s2, true); toast('The ' + lower(part.name) + ' is free. Lifted off and set aside.', 'ok'); }
+      else if (!can.held) toast('The bolts are out, but it is not free. ' + can.reason, 'bad');
     }
     api.refreshTabs();
     refresh();
+  }
+
+  function clickLink(link, hostId) {
+    view.selected = hostId; view.group = null;
+    if (!working()) { toast('Switch to Right now to work on it.', 'bad'); return refresh(); }
+    var r = api.link(hostId, link.id, view.tool), m = (D.mentor || {}).mishap || {};
+    toast(r.mishap ? r.mishap.text : link.name + '. ' + r.text, r.ok && !r.mishap ? 'ok' : 'bad');
+    if (r.mishap) say(m[r.mishap.id] || 'That one goes on your scorecard.');
+    api.refreshTabs();
+    refresh();
+  }
+
+  // ---------- mock-up: move the engine until everything clears ----------
+  function nudge(axis, dir) {
+    var st = api.state(), mk = Object.assign({}, st.mock), range = D.mockup.range[axis];
+    if (mk.tacked) { toast('The brackets are tacked. Cut the tacks to move it.', 'bad'); return; }
+    mk[axis] = Math.max(range[0], Math.min(range[1], Math.round((mk[axis] + dir * D.mockup.step[axis]) * 100) / 100));
+    api.set('mock', mk);
+    api.spend(2, 0);
+  }
+  function tack(on) {
+    var snap = snapshot(), mk = Object.assign({}, snap.st.mock), bad = E.mockEval(D.mockup, mk).filter(function (c) { return !c.ok; });
+    if (on && snap.level === 'apprentice' && bad.length) { toast('Not yet. ' + bad[0].fail, 'bad'); return; }
+    mk.tacked = on;
+    api.set('mock', mk);
+    api.spend(on ? 20 : 30, 0);
+    toast(on ? 'Brackets tacked to the frame.' : 'Tacks cut. The engine is loose on the hoist again.', 'ok');
+    if (on) say('Now check it all again with the suspension compressed and the steering lock to lock. Tacks are cheap. Welds are not.');
+    api.refreshTabs();
+  }
+  function onKey(e) {
+    if (!host || view.mode !== 'mock' || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;
+    var k = { ArrowLeft: ['dx', -1], ArrowRight: ['dx', 1], ArrowUp: ['dy', 1], ArrowDown: ['dy', -1], q: ['tilt', -1], e: ['tilt', 1] }[e.key];
+    if (!k) return;
+    e.preventDefault();
+    nudge(k[0], k[1]);
+    refresh();
+  }
+  function mockCard(snap) {
+    var mk = snap.st.mock, list = E.mockEval(D.mockup, mk), st = snap.status.d1 ? snap.status.d1.status : 'locked';
+    function row(axis, label, less, more, unit) {
+      return '<div class="v3d-row"><span class="g">' + label + ' <strong>' + mk[axis] + ' ' + unit + '</strong></span>' +
+        '<button type="button" data-v="nudge" data-id="' + axis + '/-1">' + less + '</button><button type="button" data-v="nudge" data-id="' + axis + '/1">' + more + '</button></div>';
+    }
+    var html = '<div class="card"><h2 class="v3d-name">Mock-up</h2><p class="sub">The engine and transmission hang on the hoist. Move them until every clearance is good, then tack the brackets. Arrow keys move it, Q and E tilt it.</p>' +
+      row('dx', 'Forward', 'Back', 'Forward', 'in') + row('dy', 'Height', 'Down', 'Up', 'in') + row('tilt', 'Tilt, rear down', 'Less', 'More', 'deg') +
+      '<h3>Clearances</h3>' + list.map(function (c) {
+        return '<div class="v3d-row">' + badge(c.ok ? 'done' : 'failed', c.ok ? 'good' : 'bad') + '<span class="g">' + esc(c.label) + '<br><span class="sub">needs ' +
+          (c.max != null ? c.min + ' to ' + c.max : 'at least ' + c.min) + ' ' + c.unit + '</span></span><strong>' + c.value + ' ' + c.unit + '</strong></div>';
+      }).join('');
+    if (mk.tacked) html += '<p class="wait">Brackets tacked at this position.</p><div class="actions"><button type="button" data-v="untack">Cut the tacks &middot; 30 min</button></div>';
+    else html += '<div class="actions"><button type="button" class="primary" data-v="tack"' + (st === 'locked' ? ' disabled' : '') + '>Tack the brackets here &middot; 20 min</button>' +
+      '<span class="why">' + (st === 'locked' ? 'Opens when the bay is clean and the engine is built. You can still try positions.' : '') + '</span></div>';
+    return html + '<p class="sub">A simplified model for the game. On the real Jeep, measure.</p></div>';
   }
 
   // Select a fastener group and swing the camera round to face its bolts.
@@ -410,18 +485,26 @@ window.ShadetreeView = (function () {
   // ---------- applying view state to the scene ----------
   function paint() {
     if (!S || !api) return;
-    var snap = snapshot(), live = working();
+    var snap = snapshot(), live = working(), mockBad = {};
     S.off = live ? snap.off : {};
+    if (view.mode === 'mock') E.mockEval(D.mockup, snap.st.mock).forEach(function (c) { if (!c.ok && c.part) mockBad[c.part] = true; });
+    S.links.forEach(function (m) {
+      var l = m.userData.link, on = E.linkOn(l, snap.st), c = new THREE.Color(LINKCOLOR[l.kind] || 0xffffff);
+      m.visible = live;
+      m.material.color.copy(on ? c : c.multiplyScalar(0.3));
+      m.material.emissive.setHex(view.hoverLink === l ? 0x444444 : on && snap.st.phys.tags[l.id] ? 0x554400 : 0x000000);
+      m.scale.setScalar(on ? 1 : 0.7);
+    });
     D.modelParts.forEach(function (part) {
       var g = S.groups[part.id];
       g.visible = present(part, snap) && !view.hidden[part.id];
       var ghost = !!part.body && view.seeThrough;
       g.children.forEach(function (m) {
-        if (m.userData.bolt || m.isSprite) return;
+        if (m.userData.bolt || m.userData.link || m.isSprite) return;
         m.material.transparent = ghost;
-        m.material.opacity = ghost ? 0.13 : 1;
+        m.material.opacity = ghost ? (mockBad[part.id] ? 0.4 : 0.13) : 1;
         m.material.depthWrite = !ghost;
-        m.material.emissive.setHex(part.id === view.selected ? 0x3a2100 : (part.id === view.hover && !view.hoverBolt) ? 0x2a2a2a : 0x000000);
+        m.material.emissive.setHex(mockBad[part.id] ? 0x8a1410 : part.id === view.selected ? 0x3a2100 : (part.id === view.hover && !view.hoverBolt) ? 0x2a2a2a : 0x000000);
       });
     });
     var guides = live && snap.level !== 'master', cache = {}, specTarget = null;
@@ -455,7 +538,7 @@ window.ShadetreeView = (function () {
       }
       if (m.userData.label) m.userData.label.visible = guides && active && rec.s !== 'found' && !E.boltDone(g, rec) && !rec.dmg;
       // the floating torque figure is the mentor's help: apprentice only
-      if (live && snap.level === 'apprentice' && active && m.parent.visible && rec.s !== 'found' && !rec.dmg && !E.boltDone(g, rec) &&
+      if (live && !g.remove && snap.level === 'apprentice' && active && m.parent.visible && rec.s !== 'found' && !rec.dmg && !E.boltDone(g, rec) &&
           (c.next === b.index || (c.next === -1 && !specTarget))) {
         var pass = E.passCount(rec), passes = E.passesFor(g);
         specTarget = { mesh: m, text: !E.hasSpec(g) ? 'needs spec' :
@@ -476,6 +559,14 @@ window.ShadetreeView = (function () {
         if (view.pulled[part.id] || S.off[part.id]) t.add(g.userData.pull);
       }
       g.position.lerp(t, 0.18);
+    });
+    var mk = view.mode === 'mock' && api ? api.state().mock : null, P = D.mockup.pivot;
+    D.mockup.moves.forEach(function (id) {
+      var g = S.groups[id];
+      if (!mk) { g.rotation.z = 0; return; }
+      var a = mk.tilt * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);   // turning about the pivot drops the rear
+      g.rotation.z = a;
+      g.position.set(P[0] - (P[0] * c - P[1] * s) + mk.dx, P[1] - (P[0] * s + P[1] * c) + mk.dy, 0);
     });
     var now = performance.now(), repaint = false, toolOn = false;
     if (view.run) runFrame(now);
@@ -553,6 +644,7 @@ window.ShadetreeView = (function () {
   }
 
   function torqueText(g, bolts) {
+    if (g.remove) return 'Take all ' + g.qty + ' out.';
     if (!E.hasSpec(g)) return badge('needs', 'needs spec') + ' Look this up before tightening.';
     if (!g.torque.stages) return '<strong>' + esc(g.torque.value + ' ' + g.torque.unit) + '</strong>';
     var done = E.groupComplete(g, bolts), pass = Math.min(E.currentPass(g, bolts), g.torque.stages.length - 1);
@@ -564,6 +656,10 @@ window.ShadetreeView = (function () {
 
   function groupBadge(g, bolts) {
     if (bolts.some(function (b) { return b.dmg; })) return badge('failed', 'damaged');
+    if (g.remove) {
+      var gone = bolts.filter(function (b) { return b.s === 'out'; }).length;
+      return gone === g.qty ? badge('done', 'all out') : badge(gone ? 'in-progress' : 'locked', gone + ' / ' + g.qty + ' out');
+    }
     if (E.groupComplete(g, bolts)) return badge('done', 'done');
     if (bolts.every(function (b) { return b.s === 'found'; })) return badge('locked', 'as found');
     var out = bolts.filter(function (b) { return b.s === 'out'; }).length, pr = E.groupProgress(g, bolts);
@@ -581,7 +677,7 @@ window.ShadetreeView = (function () {
     var html = '<div class="card v3d-group"><div>' + groupBadge(g, bolts) + '</div>' +
       '<h2 class="v3d-name">' + esc(g.name) + ' <span class="sub">&times; ' + g.qty + '</span></h2>' +
       '<div class="sub">' + esc(g.size) + (sock ? ' &middot; ' + esc(sock.label) + ' socket' : '') + (g.handStart ? ' &middot; start by hand' : '') +
-      (ordered ? ' &middot; tighten in order' : ' &middot; any order') + '</div>' +
+      (g.remove ? ' &middot; removal' : ordered ? ' &middot; tighten in order' : ' &middot; any order') + '</div>' +
       '<div class="tq">' + torqueText(g, bolts) + '</div>' +
       '<div>' + badge(g.confidence, g.confidence + ' confidence') + (g.verified ? badge('done', 'verified') : badge('unverified')) + '</div>' +
       (g.note ? '<p class="sub">' + esc(g.note) + '</p>' : '');
@@ -639,6 +735,12 @@ window.ShadetreeView = (function () {
           (a.cost ? ' &middot; $' + a.cost : '') + '</button></div>';
       });
     }
+    var conn = '';
+    if (working() && present(part, snap)) (part.links || []).forEach(function (l) {
+      var on = E.linkOn(l, snap.st);
+      conn += '<div class="v3d-row">' + badge(on ? 'ready' : 'locked', on ? 'connected' : 'apart') + '<span class="g">' + esc(l.name) +
+        (snap.st.phys.tags[l.id] ? ' ' + badge('info', 'tagged') : l.tag && on ? ' <span class="sub">needs a tag</span>' : '') + '</span></div>';
+    });
     var move;
     if (working() && bolted(part) && present(part, snap)) {
       move = snap.off[part.id] ? '<button type="button" class="primary" data-v="refit">Refit</button>' : '<button type="button" class="primary" data-v="lift">Lift off</button>';
@@ -653,6 +755,7 @@ window.ShadetreeView = (function () {
       '<button type="button" data-v="deselect">Close</button></div>' +
       (repairs ? '<h3>Damage</h3>' + repairs + '<p class="sub">A repair drills out or re-threads the hole and gives you a new bolt. It costs shop time and money.</p>' : '') +
       (hand ? '<h3>By hand</h3>' + hand : '') +
+      (conn ? '<h3>Connections</h3>' + conn + '<p class="sub">Click the coloured balls on the model with Hand. Number tape tags a plug before it comes apart.</p>' : '') +
       (fast ? '<h3>Fasteners on this part</h3>' + fast : '') +
       (steps ? '<h3>Steps that touch it</h3>' + steps : '') + (rules ? '<h3>What the swap needs here</h3>' + rules : '') + '</div>';
   }
@@ -676,6 +779,7 @@ window.ShadetreeView = (function () {
   }
 
   function panelHtml(snap) {
+    if (view.mode === 'mock') return mockCard(snap);
     var html = '', part = view.selected ? partById(view.selected) : null;
     if (part) html += partCard(part, snap);
     if (view.scene === 'vehicle' && !part) {
@@ -703,7 +807,7 @@ window.ShadetreeView = (function () {
   }
 
   function toolbarHtml(snap) {
-    var html = seg('scene', [['vehicle', SCENES.vehicle.label], ['bench', SCENES.bench.label]], view.scene) + seg('mode', MODES, view.mode);
+    var html = seg('scene', [['vehicle', SCENES.vehicle.label], ['bench', SCENES.bench.label]], view.scene) + seg('mode', MODES.filter(function (m) { return m[0] !== 'mock' || view.scene === 'vehicle'; }), view.mode);
     if (view.scene === 'vehicle') html += '<label><input type="checkbox" data-v="ghost"' + (view.seeThrough ? ' checked' : '') + '> See-through body</label>';
     html += '<label>Explode <input type="range" min="0" max="1" step="0.01" value="' + view.explode + '" data-v="explode"></label>' +
       '<button type="button" data-v="reset">Reset view</button>';
@@ -714,7 +818,7 @@ window.ShadetreeView = (function () {
         '<label title="Parts lift off by themselves when their last fastener is out, and refit themselves when you start bolting them down."><input type="checkbox" data-v="smart"' + (snap.st.smart ? ' checked' : '') + '> Smart parts</label>' +
         (view.scene === 'bench' ? '<button type="button" class="primary" data-v="fire"' + (view.run ? ' disabled' : '') + '>Fire it up</button>' +
           '<label><input type="checkbox" data-v="sound"' + (view.sound ? ' checked' : '') + '> Sound</label>' : '') +
-        '<span class="v3d-hud">Shop time <strong>' + clock(snap.st.clock || 0) + '</strong> &middot; Spent <strong>$' + (snap.st.spent || 0) + '</strong></span>';
+        '<span class="v3d-hud">Shop time <strong>' + clock(snap.st.clock || 0) + '</strong> &middot; Spent <strong>$' + (snap.st.spent || 0) + '</strong> &middot; Score <strong>' + E.score(snap.ctx, D, snap.st).total + '</strong></span>';
     }
     return html;
   }
@@ -735,7 +839,8 @@ window.ShadetreeView = (function () {
     var hint = { hand: 'Click a loose bolt to start its threads by hand.', ratchet: 'Click a tight bolt to take it out, or a loose one to run it in snug.',
       breaker: 'For cracking loose what the ratchet cannot move. Not for tightening.',
       torque: 'Click a bolt to pull it to the setting.', oil: 'Click a bolt to soak it. The oil needs fifteen minutes to work.',
-      heat: 'Click a rusted bolt to heat it until it lets go. Only where nothing nearby can burn.', locker: 'Click a bolt that is out to coat its threads.' }[t.type];
+      heat: 'Click a rusted bolt to heat it until it lets go. Only where nothing nearby can burn.', locker: 'Click a bolt that is out to coat its threads.', tag: 'Click a plug to tag both halves before it comes apart.' }[t.type];
+    if (t.type === 'hand') hint += ' Click a coloured ball to connect or disconnect it.';
     return html + '<span class="hint">' + hint + '</span>';
   }
 
@@ -897,7 +1002,18 @@ window.ShadetreeView = (function () {
     if (!el || el.tagName === 'INPUT' || el.tagName === 'SELECT') return;
     var act = el.getAttribute('data-v'), id = el.getAttribute('data-id'), snap = snapshot();
     var part = view.selected ? partById(view.selected) : null;
-    if (act === 'mode') view.mode = id;
+    if (act === 'mode') {
+      view.mode = id; view.group = null;
+      if (id === 'mock') {
+        view.selected = null;
+        S.camera.position.set(14, 74, -128); S.controls.target.set(38, 28, 0); S.controls.update();
+        var d1 = snap.byId.d1;
+        if (d1 && d1.tips) sayOnce('mock', d1.tips[1] || d1.tips[0]);
+      }
+    }
+    else if (act === 'nudge') { var nd = id.split('/'); nudge(nd[0], Number(nd[1])); }
+    else if (act === 'tack') tack(true);
+    else if (act === 'untack') tack(false);
     else if (act === 'scene') setScene(id);
     else if (act === 'select') { view.selected = id; view.group = null; }
     else if (act === 'deselect') { view.selected = null; view.group = null; }

@@ -4,13 +4,14 @@
   var E = window.Shadetree, D = window.SwapData;
   var KEY = 'shadetree.v3';
   var TABS = [['garage', 'Garage'], ['vehicle', 'Vehicle'], ['compat', 'Compatibility'], ['plan', 'Plan'], ['parts', 'Parts'],
-    ['wear', 'Reuse or replace'], ['issues', 'Issues'], ['data', 'Data check']];
+    ['wear', 'Reuse or replace'], ['issues', 'Issues'], ['score', 'Scorecard'], ['data', 'Data check']];
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   // level: how much the mentor helps. apprentice = stops mistakes, journeyman = reports them when a step is ticked off, master = silent until a test run.
   function fresh() {
     return { profile: clone(D.defaultProfile), done: {}, bolts: {}, checks: {}, bom: {}, wear: {},
-      phys: { off: {}, wasOff: {}, flags: {}, gasket: {}, fresh: {} }, level: 'journeyman', smart: true, repairs: 0, tested: false, clock: 0, spent: 0 };
+      phys: { off: {}, wasOff: {}, flags: {}, gasket: {}, fresh: {}, links: {}, tags: {} }, level: 'journeyman', smart: true, repairs: 0, tested: false, clock: 0, spent: 0,
+      mishaps: [], mock: { dx: 0, dy: 0, tilt: 0, tacked: false } };
   }
   // Turn saved or imported data back into a full project, or null if it is not one.
   function adopt(s) {
@@ -19,6 +20,8 @@
     s = Object.assign({}, f, s);
     s.phys = Object.assign({}, f.phys, s.phys);
     ['done', 'bolts', 'checks', 'bom', 'wear'].forEach(function (k) { if (!s[k] || typeof s[k] !== 'object') s[k] = {}; });
+    if (!Array.isArray(s.mishaps)) s.mishaps = [];
+    s.mock = Object.assign({}, f.mock, s.mock);
     s.clock = Number(s.clock) || 0; s.spent = Number(s.spent) || 0; s.repairs = Number(s.repairs) || 0;
     return s;
   }
@@ -121,6 +124,7 @@
 
   // ---------- plan ----------
   function torqueText(g, bolts) {
+    if (g.remove) return 'Removal. All ' + g.qty + ' come out.';
     if (!E.hasSpec(g)) return badge('needs', 'needs spec') + ' Look this up before tightening.';
     if (g.torque.stages) {
       var pass = Math.min(E.currentPass(g, bolts), g.torque.stages.length - 1);
@@ -169,15 +173,15 @@
     var err = ui.errors[step.id + '/' + g.id];
     var order = E.torqueOrder(g);
     var on3d = !!(window.ShadetreeView && window.ShadetreeView.hasBolts(step.id, g.id));
-    return '<div class="fast">' + boltSvg(step, g, counts, on3d) + '<div class="spec">' +
+    return '<div class="fast">' + (g.remove ? '' : boltSvg(step, g, counts, on3d)) + '<div class="spec">' +
       '<div class="n">' + esc(g.name) + ' <span class="sub">&times; ' + g.qty + '</span></div>' +
-      '<div class="d">' + esc(g.size) + (sock ? ' &middot; ' + esc(sock.label) + ' socket' : '') + (order ? ' &middot; tighten in the numbered order' : ' &middot; any order') +
+      '<div class="d">' + esc(g.size) + (sock ? ' &middot; ' + esc(sock.label) + ' socket' : '') + (g.remove ? '' : order ? ' &middot; tighten in the numbered order' : ' &middot; any order') +
       (g.handStart ? ' &middot; start by hand' : '') + '</div>' +
       '<div class="tq">' + torqueText(g, counts) + '</div>' +
       '<div>' + badge(g.confidence, g.confidence + ' confidence') + (g.verified ? badge('done', 'verified') : badge('unverified')) + '</div>' +
       (g.note ? '<div class="d">' + esc(g.note) + '</div>' : '') +
       (err ? '<div class="err">' + esc(err) + '</div>' : '') +
-      (on3d ? '<div class="d">This diagram is your reference. The work happens on the engine.</div><div class="actions"><button type="button" class="primary" data-act="model" data-step="' + esc(step.id) + '" data-group="' + esc(g.id) + '">Go to these on the 3D engine</button></div>' :
+      (on3d ? '<div class="d">' + (g.remove ? 'Undo these on the 3D model.' : 'This diagram is your reference. The work happens on the 3D model.') + '</div><div class="actions"><button type="button" class="primary" data-act="model" data-step="' + esc(step.id) + '" data-group="' + esc(g.id) + '">Go to these on the 3D model</button></div>' :
         '<div class="d">Not on the 3D model yet. Click each bolt here as you torque it.</div>') +
       '</div></div>';
   }
@@ -298,6 +302,19 @@
     }).join('') + '</div>';
   }
 
+  // ---------- scorecard ----------
+  function renderScore() {
+    var sc = E.score(ctx(), D, state), h = Math.floor((state.clock || 0) / 60), m = Math.round((state.clock || 0) % 60);
+    return '<p class="lead">The job judged the way a shop would judge it: time, money, damage, and work that comes back. ' +
+      (sc.finished ? 'Every step is done. This is the final result.' : 'This is the running score for the work so far: ' + sc.done + ' of ' + sc.steps + ' steps done.') + '</p>' +
+      '<div class="tiles">' + tile('Score', sc.total + ' / 100', 'Target: ' + sc.target + ' for Master mechanic') + tile('Grade', sc.grade, 'Mentor: ' + state.level) +
+      tile('Shop time', (h ? h + ' h ' : '') + m + ' min', 'Par for the work touched: ' + sc.par + ' min') + tile('Spent', '$' + (state.spent || 0), 'Parts and repairs') + '</div>' +
+      '<div class="card"><table><thead><tr><th>What</th><th>How it went</th><th>Points</th></tr></thead><tbody>' + sc.lines.map(function (l) {
+        return '<tr><td>' + esc(l.label) + '</td><td>' + esc(l.detail) + '</td><td>' + (l.points > 0 ? '+' : '') + l.points + '</td></tr>';
+      }).join('') + '</tbody></table></div>' +
+      '<p class="sub">Grades: 90 Master mechanic, 75 Journeyman, 60 Apprentice, below that a Comeback. Par times, costs and penalties are game values.</p>';
+  }
+
   // ---------- data check ----------
   function renderData() {
     var a = E.dataAudit(D), open = D.rules.filter(function (r) { return r.severity === 'open'; });
@@ -314,7 +331,7 @@
   }
 
   // ---------- frame ----------
-  var RENDER = { vehicle: function () { return '<div id="v3d"></div>'; }, garage: renderGarage, compat: renderCompat, plan: renderPlan, parts: renderParts, wear: renderWear, issues: renderIssues, data: renderData };
+  var RENDER = { vehicle: function () { return '<div id="v3d"></div>'; }, garage: renderGarage, compat: renderCompat, plan: renderPlan, parts: renderParts, wear: renderWear, issues: renderIssues, score: renderScore, data: renderData };
 
   function renderTabs() {
     var issues = E.projectIssues(ctx(), D, state);
@@ -382,6 +399,21 @@
       state.tested = false;
       save();
       return bill;
+    },
+    // One action on a connector, hose, cable or strap with the tool in hand.
+    link: function (partId, linkId, tool) {
+      var part = D.modelParts.filter(function (p) { return p.id === partId; })[0];
+      var link = part && (part.links || []).filter(function (l) { return l.id === linkId; })[0];
+      if (!link) return { ok: false, text: 'Nothing to connect there.' };
+      var r = E.actOnLink(link, state, tool, state.level === 'apprentice');
+      state.clock += r.minutes;
+      if (r.ok) {
+        state.phys.links[link.id] = r.on ? 'on' : 'off';
+        if (r.tag) state.phys.tags[link.id] = true;
+        if (r.mishap) { state.mishaps.push({ id: r.mishap.id, text: r.mishap.text }); state.clock += r.mishap.minutes || 0; state.spent += r.mishap.cost || 0; }
+      }
+      save();
+      return r;
     },
     spend: function (minutes, cost) { state.clock += minutes || 0; state.spent += cost || 0; save(); },
     setFlags: function (flags) { Object.assign(state.phys.flags, flags); state.tested = false; save(); },

@@ -187,7 +187,12 @@
   function finalSpec(group) { return specFor(group, passesFor(group) - 1); }
   function passCount(b) { return b.s === 'in' ? b.log.length : 0; }
   function boltDone(group, b) { return b.s === 'in' && !b.dmg && b.log.length >= passesFor(group); }
-  function groupComplete(group, bolts) { return validBolts(group, bolts) && bolts.every(function (b) { return boltDone(group, b); }); }
+  // A removal group (group.remove) is finished when every fastener is out and none is broken off in its hole.
+  function groupComplete(group, bolts) {
+    if (!validBolts(group, bolts)) return false;
+    if (group.remove) return bolts.every(function (b) { return b.s === 'out' && !b.dmg; });
+    return bolts.every(function (b) { return boltDone(group, b); });
+  }
   function currentPass(group, bolts) {
     var live = bolts.filter(function (b) { return b.dmg !== 'snapped'; });
     if (!live.length) return passesFor(group);
@@ -343,6 +348,11 @@
     function add(type) { count[type] = (count[type] || 0) + 1; }
     if (!validBolts(group, bolts) || bolts.every(function (b) { return b.s === 'found' && !b.dmg; })) return faults;
     var passes = passesFor(group), fin = finalSpec(group);
+    if (group.remove) {
+      bolts.forEach(function (b) { if (b.dmg) add(b.dmg); });
+      Object.keys(count).forEach(function (t) { faults.push({ type: t, n: count[t] }); });
+      return faults;
+    }
     bolts.forEach(function (b) {
       if (b.dmg) return add(b.dmg);
       if (b.s === 'found') return;
@@ -420,7 +430,88 @@
       boltsFor(state, spec.step, g, spec.asFound).forEach(function (b) { if (b.s !== 'out') held++; });
     });
     if (held) return { ok: false, held: held, reason: 'Still held by ' + held + ' fastener' + (held === 1 ? '' : 's') + '.' };
+    var tied = (part.links || []).filter(function (l) { return linkOn(l, state); });
+    if (tied.length) return { ok: false, held: 0, tied: tied, reason: 'Still connected: ' + tied.map(function (l) { return l.name.toLowerCase(); }).join(', ') + '.' };
     return { ok: true, held: 0, reason: '' };
+  }
+
+  // ---------- connectors, hoses, cables and straps ----------
+  // A link is one connection on a part: { id, name, kind, start: 'on' | 'off', tag: needs a number tag before it comes apart,
+  //   offNeeds / onNeeds: condition on physCtx for doing it safely, offWhy / onWhy: { stop: text, mishap: { id, text, minutes, cost } } }
+  function linkOn(link, state) {
+    var v = ((state.phys || {}).links || {})[link.id];
+    return v ? v === 'on' : link.start === 'on';
+  }
+  // One action on a link with the tool in hand. Returns { ok, on, tag, text, mishap, minutes }; the caller stores on and tag.
+  function actOnLink(link, state, tool, strict) {
+    var pc = physCtx(state), on = linkOn(link, state), tagged = !!(((state.phys || {}).tags || {})[link.id]);
+    function res(ok, text, extra) { return Object.assign({ ok: ok, on: on, tag: tagged, text: text, mishap: null, minutes: ok ? 1 : 0.3 }, extra || {}); }
+    if (tool.type === 'tag') {
+      if (!link.tag) return res(false, 'This one cannot be mixed up. No tag needed.');
+      if (!on) return res(false, 'It is already apart.');
+      return res(true, 'Tagged on both halves.', { tag: true });
+    }
+    if (tool.type !== 'hand') return res(false, 'Connectors, hoses and cables are hand work. Pick Hand.');
+    var cond = on ? link.offNeeds : link.onNeeds, why = (on ? link.offWhy : link.onWhy) || {}, mishap = null;
+    if (cond && !matches(cond, pc)) {
+      if (strict) return res(false, why.stop || 'Not yet.');
+      mishap = why.mishap || null;
+    }
+    if (on && link.tag && !tagged) {
+      if (strict) return res(false, 'Tag both halves before you pull it apart.');
+      mishap = mishap || { id: 'untagged', text: link.name + ' pulled apart without a tag.', minutes: 10 };
+    }
+    return res(true, mishap ? mishap.text : on ? 'Apart.' : 'Connected.', { on: !on, mishap: mishap });
+  }
+
+  // ---------- mock-up: where the engine sits ----------
+  // model = data.mockup. Each clearance is a straight-line function of the position: base + dx * c.dx + dy * c.dy + tilt * c.tilt.
+  // A GAME model with real trade-offs, not measurements. Returns [{ id, label, value, min, max, unit, ok, part, fail }].
+  function mockEval(model, pos) {
+    pos = pos || {};
+    return model.checks.map(function (c) {
+      var v = Math.round((c.base + (pos.dx || 0) * c.dx + (pos.dy || 0) * c.dy + (pos.tilt || 0) * c.tilt) * 100) / 100;
+      return { id: c.id, label: c.label, value: v, min: c.min, max: c.max, unit: c.unit || 'in', part: c.part, fail: c.fail,
+        ok: v >= c.min && (c.max == null || v <= c.max) };
+    });
+  }
+  function mockIssues(data, state) {
+    if (!data.mockup || !state.mock || !state.mock.tacked) return [];
+    return mockEval(data.mockup, state.mock).filter(function (c) { return !c.ok; });
+  }
+
+  // ---------- the scorecard ----------
+  // 100 minus penalties for wasted time and money, repairs, mishaps and faults left in the work. Game values.
+  function score(ctx, data, state) {
+    var steps = activeSteps(ctx, data.steps), done = state.done || {}, lines = [], par = 0, faults = 0, need = 0;
+    steps.forEach(function (s) {
+      s.fasteners.forEach(function (g) {
+        var rec = ((state.bolts || {})[s.id] || {})[g.id];
+        if (!validBolts(g, rec)) return;
+        par += g.qty * (g.remove ? 1 : passesFor(g) + 1) * 1.2 + 10;      // minutes a tidy mechanic would take
+        if (done[s.id]) evaluateGroup(g, rec).forEach(function (f) { faults += 1; });
+      });
+    });
+    faults += jointFaults(ctx, data, state).filter(function (f) { return !f.step || done[f.step]; }).length;
+    if (done.d1) faults += mockIssues(data, state).length;
+    var p = state.phys || {};
+    (data.modelParts || []).forEach(function (part) { if (part.gasket && (p.gasket || {})[part.id] === 'new') need += part.gasket.cost; });
+    if ((p.flags || {}).seal) need += 25;
+    par += Object.keys(p.links || {}).length * 1.5 + Object.keys(p.flags || {}).length * 5 + Object.keys(p.wasOff || {}).length * 4;   // hand work and lifting
+    var clock = state.clock || 0, spent = state.spent || 0, mishaps = (state.mishaps || []).length, repairs = state.repairs || 0;
+    function line(label, detail, points) { lines.push({ label: label, detail: detail, points: -points }); return points; }
+    var lost = 0;
+    lost += line('Time', Math.round(clock) + ' min against a par of ' + Math.round(par) + ' min', par && clock > par ? Math.min(20, Math.round((clock - par) / par * 20)) : 0);
+    lost += line('Money', '$' + spent + ' spent, $' + need + ' of it on parts the job needs', Math.min(15, Math.max(0, Math.round((spent - need) / 10))));
+    lost += line('Repairs', repairs + ' damaged fastener' + (repairs === 1 ? '' : 's'), Math.min(24, repairs * 4));
+    lost += line('Mishaps', mishaps + ' on the shop floor', Math.min(15, mishaps * 3));
+    lost += line('Faults left in finished work', String(faults), Math.min(30, faults * 5));
+    var total = Math.max(0, 100 - lost), level = state.level || 'journeyman';
+    if (level === 'master') { total = Math.min(100, total + 5); lines.push({ label: 'No mentor', detail: 'worked without help', points: 5 }); }
+    if (level === 'apprentice' && total > 80) { lines.push({ label: 'Mentor stopping mistakes', detail: 'capped at 80', points: 80 - total }); total = 80; }
+    var grade = total >= 90 ? 'Master mechanic' : total >= 75 ? 'Journeyman' : total >= 60 ? 'Apprentice' : 'Comeback';
+    var count = steps.filter(function (s) { return done[s.id]; }).length;
+    return { total: total, grade: grade, lines: lines, done: count, steps: steps.length, finished: count === steps.length, par: Math.round(par), target: 90 };
   }
 
   // The physical state of the bench as plain values, for conditions in the data files:
@@ -437,7 +528,8 @@
         dmg[sid + '/' + gid] = rec.filter(function (b) { return b.dmg; }).length;
       });
     });
-    return { flag: p.flags || {}, off: p.off || {}, wasOff: p.wasOff || {}, gasket: p.gasket || {}, out: out, dmg: dmg };
+    return { flag: p.flags || {}, off: p.off || {}, wasOff: p.wasOff || {}, gasket: p.gasket || {}, out: out, dmg: dmg,
+      link: p.links || {}, mock: { tacked: !!(state.mock && state.mock.tacked) } };
   }
 
   // Faults that are not about bolts: reused gaskets, tape left in the ports, a seal fitted wrong.
@@ -576,6 +668,11 @@
       if (master ? !state.tested : (f.step && !(state.done || {})[f.step])) return;
       issues.push({ level: 'error', where: f.where, text: f.text.charAt(0).toUpperCase() + f.text.slice(1) + '.' });
     });
+    (state.mishaps || []).forEach(function (m) { issues.push({ level: 'warning', where: 'Mishap', text: m.text }); });
+    // A bad engine position: you hear about it when mock-up is ticked off, or after the brackets are welded if nobody is watching.
+    if ((state.done || {})[master ? 'd2' : 'd1']) {
+      mockIssues(data, state).forEach(function (c) { issues.push({ level: 'error', where: 'Engine position', text: c.fail + ' ' + c.label + ': ' + c.value + ' ' + c.unit + '.' }); });
+    }
     if (state.repairs) issues.push({ level: 'warning', where: 'Repairs', text: state.repairs + ' damaged fastener' + (state.repairs === 1 ? '' : 's') + ' drilled out or re-threaded so far. Each one is time and money.' });
     return issues;
   }
@@ -608,6 +705,7 @@
     var total = 0, missing = [], unverified = 0;
     data.steps.forEach(function (s) {
       (s.fasteners || []).forEach(function (f) {
+        if (f.remove) return;   // taking something off needs no torque figure
         total++;
         if (!f.torque || f.torque.value == null && !f.torque.stages) missing.push({ step: s.title, name: f.name });
         if (!f.verified) unverified++;
@@ -638,6 +736,7 @@
     activeSteps: activeSteps, passesFor: passesFor, torqueOrder: torqueOrder,
     SOCKETS: SOCKETS, socketById: socketById, convert: convert, newBolts: newBolts, boltsFor: boltsFor, hasSpec: hasSpec, specFor: specFor,
     passCount: passCount, boltDone: boltDone, currentPass: currentPass, nextInOrder: nextInOrder, groupProgress: groupProgress,
+    linkOn: linkOn, actOnLink: actOnLink, mockEval: mockEval, mockIssues: mockIssues, score: score, groupComplete: groupComplete,
     BREAKER_AT: BREAKER_AT, MINUTES: MINUTES, SOAK_MINUTES: SOAK_MINUTES, REPAIR: REPAIR, physCtx: physCtx, jointFaults: jointFaults,
     actOnBolt: actOnBolt, evaluateGroup: evaluateGroup, faultText: faultText, repairBolt: repairBolt, boltHost: boltHost, canLift: canLift, testRun: testRun,
     applyTorque: applyTorque, groupComplete: groupComplete, checkResult: checkResult, stepStatus: stepStatus,

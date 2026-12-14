@@ -313,9 +313,108 @@ test('step locking, measurements and out-of-order detection', () => {
   let st = E.stepStatus(g2, { done, checks: { g2: { fuel: 49 } } });
   assert.strictEqual(st.status, 'failed');
   st = E.stepStatus(g2, { done, checks: { g2: { fuel: 58, leaks: true, primed: true } } });
+  assert(!st.canComplete, 'battery is not back on');
+  st = E.stepStatus(g2, { done, checks: { g2: { fuel: 58, leaks: true, primed: true } }, phys: { links: { 'bat-pos': 'on', 'bat-neg': 'on' } } });
   assert(st.canComplete);
   const issues = E.projectIssues(ctx, data, { done: { g2: true } });
   assert(issues.some((i) => i.level === 'error' && /Marked done before/.test(i.text)));
+});
+
+test('teardown: removal groups are done when everything is out', () => {
+  const ctx = E.buildContext(data.defaultProfile, data);
+  const c6 = E.activeSteps(ctx, data.steps).find((x) => x.id === 'c6'), g = c6.fasteners[0];
+  assert(g.remove && g.socket);
+  const host = E.boltHost(data, 'c6', 'exhflange', ctx);
+  assert(host.part.id === 's-exh' && host.spec.asFound);
+  let bolts = E.newBolts(g, true);
+  assert(!E.groupComplete(g, bolts));
+  bolts = E.actOnBolt(g, bolts, 0, ratchet('15'), { seized: [0, 1] }).bolts;            // dry: snaps
+  bolts = E.actOnBolt(g, bolts, 1, { type: 'heat' }, { seized: [0, 1], heatOk: true }).bolts;
+  bolts = E.actOnBolt(g, bolts, 1, ratchet('15'), { seized: [0, 1] }).bolts;
+  assert(!E.groupComplete(g, bolts), 'a snapped stud is still in there');
+  assert.deepStrictEqual(E.evaluateGroup(g, bolts), [{ type: 'snapped', n: 1 }]);
+  bolts = E.repairBolt(bolts, 0);
+  assert(E.groupComplete(g, bolts));
+  assert.deepStrictEqual(E.evaluateGroup(g, bolts), []);
+  const state = { done: { c1: true }, bolts: { c6: { exhflange: bolts } }, phys: { wasOff: { 's-exh': true } }, level: 'apprentice' };
+  assert(E.stepStatus(c6, state).canComplete);
+  assert(!E.dataAudit(data).missing.some((m) => /flange/.test(m.name)), 'removal needs no torque figure');
+});
+
+test('connections: order, tags, mishaps and what holds a part in', () => {
+  const part = (id) => data.modelParts.find((p) => p.id === id);
+  const link = (pid, id) => part(pid).links.find((l) => l.id === id);
+  const hand = { type: 'hand' }, state = { bolts: {}, phys: { links: {}, tags: {}, off: {}, flags: {} } };
+  const apply = (l, r) => { if (r.ok) { state.phys.links[l.id] = r.on ? 'on' : 'off'; if (r.tag) state.phys.tags[l.id] = true; } return r; };
+  const pos = link('battery', 'bat-pos'), neg = link('battery', 'bat-neg'), plug = link('s-engine', 'plug-a'), fuel = link('s-engine', 'fuel-old');
+  assert(E.linkOn(pos, state) && !E.linkOn(link('n-rad', 'hose-up'), state));
+  assert(!E.actOnLink(pos, state, hand, true).ok, 'strict: negative first');
+  assert.strictEqual(E.actOnLink(pos, state, hand, false).mishap.id, 'spark-off');
+  assert(!E.actOnLink(plug, state, ratchet('10'), false).ok, 'hand work');
+  assert.strictEqual(E.actOnLink(plug, state, hand, false).mishap.id, 'hot');
+  apply(neg, E.actOnLink(neg, state, hand, true));
+  assert(!E.linkOn(neg, state));
+  assert(/Tag/.test(E.actOnLink(plug, state, hand, true).text));
+  assert.strictEqual(E.actOnLink(plug, state, hand, false).mishap.id, 'untagged');
+  apply(plug, E.actOnLink(plug, state, { type: 'tag' }, true));
+  const r = apply(plug, E.actOnLink(plug, state, hand, true));
+  assert(r.ok && !r.mishap && !E.linkOn(plug, state));
+  assert.strictEqual(E.actOnLink(fuel, state, hand, false).mishap.id, 'spray');
+  state.phys.flags.fuelRelieved = true;
+  assert(!E.actOnLink(fuel, state, hand, false).mishap);
+  // the old engine will not lift while anything is still connected
+  const ctx = E.buildContext(data.defaultProfile, data), steps = {};
+  E.activeSteps(ctx, data.steps).forEach((x) => { steps[x.id] = x; });
+  const g = steps.c9.fasteners[0];
+  state.bolts.c9 = { smounts: E.newBolts(g, true).map((b) => Object.assign(b, { s: 'out' })) };
+  const can = E.canLift(part('s-engine'), data, steps, state, () => false);
+  assert(!can.ok && /Still connected/.test(can.reason) && /ground strap/.test(can.reason));
+  // every link id is unique and every link condition names a real link
+  const ids = new Set();
+  data.modelParts.forEach((p) => (p.links || []).forEach((l) => { assert(!ids.has(l.id), l.id); ids.add(l.id); assert(l.at.length === 3 && l.name && l.kind); }));
+  data.steps.forEach((x) => (x.checks || []).forEach((c) => Object.keys(c.needs || {}).forEach((k) => { if (k.startsWith('link.')) assert(ids.has(k.slice(5)), k); })));
+});
+
+test('mock-up: the starting position fails, a good one exists, and a bad tack is reported', () => {
+  const ctx = E.buildContext(data.defaultProfile, data), m = data.mockup;
+  const bad = (pos) => E.mockEval(m, pos).filter((c) => !c.ok).map((c) => c.id);
+  assert.deepStrictEqual(bad({ dx: 0, dy: 0, tilt: 0 }), ['pan', 'steer', 'angle']);
+  assert.deepStrictEqual(bad({ dx: 1, dy: 1, tilt: 4 }), []);
+  assert.deepStrictEqual(bad({ dx: 3, dy: 1, tilt: 4 }), ['pan', 'rad']);
+  assert.deepStrictEqual(bad({ dx: 1, dy: 2, tilt: 4 }), ['hood', 'steer', 'tunnel']);
+  let good = 0;
+  for (let dx = m.range.dx[0]; dx <= m.range.dx[1]; dx += m.step.dx) for (let dy = m.range.dy[0]; dy <= m.range.dy[1]; dy += m.step.dy)
+    for (let t = m.range.tilt[0]; t <= m.range.tilt[1]; t += m.step.tilt) if (!bad({ dx, dy, tilt: t }).length) good++;
+  assert(good >= 3 && good <= 60, 'a small target, not a free pass: ' + good);
+  const d1 = E.activeSteps(ctx, data.steps).find((x) => x.id === 'd1'), done = {};
+  d1.requires.forEach((r) => { done[r] = true; });
+  assert(!E.stepStatus(d1, { done, mock: { dx: 0, dy: 0, tilt: 0, tacked: false } }).canComplete);
+  const state = { done, mock: { dx: 0, dy: 0, tilt: 0, tacked: true }, level: 'journeyman' };
+  assert(E.stepStatus(d1, state).canComplete, 'you may tack it wrong');
+  const has = (st) => E.projectIssues(ctx, data, st).some((i) => i.where === 'Engine position');
+  assert(!has(state));
+  assert(has(Object.assign({}, state, { done: Object.assign({ d1: true }, done) })));
+  assert(!has(Object.assign({}, state, { level: 'master', done: Object.assign({ d1: true }, done) })), 'nobody tells a master until it is welded');
+  assert(has(Object.assign({}, state, { level: 'master', done: Object.assign({ d1: true, d2: true }, done) })));
+  data.mockup.checks.forEach((c) => { if (c.part) assert(data.modelParts.some((p) => p.id === c.part), c.part); });
+});
+
+test('scorecard: clean work scores high, damage and mishaps cost points', () => {
+  const ctx = E.buildContext(data.defaultProfile, data);
+  const clean = E.score(ctx, data, { done: {}, bolts: {}, level: 'journeyman' });
+  assert.strictEqual(clean.total, 100);
+  assert.strictEqual(clean.grade, 'Master mechanic');
+  const rough = E.score(ctx, data, { done: {}, bolts: {}, level: 'journeyman', repairs: 3, spent: 75, clock: 300, mishaps: [{ id: 'spill', text: 'x' }, { id: 'hot', text: 'y' }] });
+  assert.strictEqual(rough.total, 100 - 12 - 6 - 8);   // repairs, mishaps, $75 wasted
+  assert.strictEqual(E.score(ctx, data, { done: {}, bolts: {}, level: 'apprentice' }).total, 80);
+  assert.strictEqual(E.score(ctx, data, { done: {}, bolts: {}, level: 'master', repairs: 2 }).total, 97);
+  // a finished step with a fault in it
+  const b8 = E.activeSteps(ctx, data.steps).find((x) => x.id === 'b8'), g = b8.fasteners[0];
+  let bolts = E.newBolts(g, false);
+  for (let i = 0; i < g.qty; i++) bolts = E.actOnBolt(g, bolts, i, ratchet('10')).bolts;
+  const st = { done: { b8: true }, bolts: { b8: { pump: bolts } }, level: 'journeyman', clock: 5 };
+  assert.strictEqual(E.score(ctx, data, st).total, 95);
+  assert(E.score(ctx, data, st).par > 0);
 });
 
 test('reuse-or-replace recommendations', () => {

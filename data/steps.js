@@ -13,6 +13,8 @@
     return { id: id, name: name, qty: qty, size: size, torque: torque, pattern: pattern || { layout: 'rows', rows: 1, order: 'any' },
       confidence: confidence, note: note || '', verified: false };
   }
+  // Fasteners that only come out: as found on the Jeep, no torque figure needed.
+  function R(id, name, qty, size, note) { var f = F(id, name, qty, size, null, null, 'low', note); f.remove = true; return f; }
   function confirm(id, label) { return { id: id, type: 'confirm', label: label }; }
   // A check that ticks itself when something has physically been done on the 3D model. needs = condition on Shadetree.physCtx().
   function phys(id, label, needs) { return { id: id, type: 'phys', label: label, needs: needs }; }
@@ -118,53 +120,56 @@
     { id: 'c1', phase: 'C', title: 'Make the Jeep safe to work on', requires: ['a3'],
       detail: 'Disconnect the battery, negative first. Raise the Jeep and set it on stands under the frame, on level concrete.',
       tips: ['Shove the Jeep hard once it is on the stands. If it is going to move, find out now.', 'Never get under anything held up only by a jack.'],
-      checks: [confirm('battery', 'Battery disconnected, negative cable first'), confirm('stands', 'On rated stands under the frame, shake-tested')] },
+      checks: [phys('battery', 'Battery disconnected, negative cable first', { 'link.bat-neg': 'off', 'link.bat-pos': 'off' }), confirm('stands', 'On rated stands under the frame, shake-tested')] },
     { id: 'c2', phase: 'C', title: 'Have the air conditioning emptied', when: { 'vehicle.hasAC': true },
       detail: 'A shop with a recovery machine must remove the refrigerant before any line is opened. Venting it is illegal.',
       checks: [confirm('recovered', 'Refrigerant recovered by a shop')] },
     { id: 'c3', phase: 'C', title: 'Relieve fuel pressure and disconnect the line', requires: ['c1'],
       detail: 'Release the pressure at the test port on the rail with a rag around it, then separate the quick-connect fitting.',
       tips: ['Safety glasses on. Fuel under pressure finds eyes.', 'Keep an extinguisher within reach from this step on.'],
-      checks: [confirm('relieved', 'Pressure released before opening the line'), confirm('capped', 'Open fuel line capped')] },
+      checks: [phys('relieved', 'Pressure released before opening the line', { 'flag.fuelRelieved': true }), phys('apart', 'Fuel line disconnected at the rail', { 'link.fuel-old': 'off' }),
+        phys('capped', 'Open fuel line capped', { 'flag.fuelCapped': true })] },
     { id: 'c4', phase: 'C', title: 'Drain coolant, remove radiator and fan', requires: ['c1'],
       detail: 'Drain into a pan, then remove hoses, shroud, fan and radiator.',
       tips: ['Coolant tastes sweet to pets and kills them. Catch all of it and wipe up spills.'],
-      checks: [confirm('drained', 'Coolant caught and stored for disposal')] },
+      fasteners: [R('radbolts', 'Radiator mounting bolts', 4, 'M6')],
+      checks: [phys('drained', 'Coolant caught and stored for disposal', { 'flag.drained': true }), phys('hoses', 'Both radiator hoses off', { 'link.hose-up-old': 'off', 'link.hose-low-old': 'off' }),
+        phys('radout', 'Radiator and fan lifted out', { 'wasOff.s-rad': true })] },
     { id: 'c5', phase: 'C', title: 'Label and unplug the engine wiring', requires: ['c1'],
       detail: 'Tag both halves of every connector before separating it. Unplug the harness at the engine and leave the body side in place.',
       tips: ['Number tape on both halves, then a photo. "I will remember" lasts about a week.'],
-      checks: [confirm('tagged', 'Every connector tagged on both halves')] },
+      checks: [phys('unplugged', 'Engine harness unplugged at all three connectors', { 'link.plug-a': 'off', 'link.plug-b': 'off', 'link.plug-c': 'off' })] },
     { id: 'c6', phase: 'C', title: 'Exhaust off', requires: ['c1'],
       detail: 'Soak the fasteners, then unbolt the exhaust from the manifold back.',
-      tips: ['Heat, not force. A stud that is glowing comes out; a stud that is cold snaps.'] },
+      tips: ['Heat, not force. A stud that is glowing comes out; a stud that is cold snaps.'],
+      fasteners: [R('exhflange', 'Exhaust flange nuts at the manifold', 2, '3/8-16', 'Rusted solid on most Jeeps.')],
+      checks: [phys('exhoff', 'Exhaust dropped', { 'wasOff.s-exh': true })] },
     { id: 'c7', phase: 'C', title: 'Driveshafts out', requires: ['c1'],
       detail: 'Mark each shaft against its yoke so it can go back the same way, then remove both.',
       tips: ['Tape the bearing caps on as the shaft comes off. Drop one and the needles scatter.'],
-      checks: [confirm('marked', 'Shafts and yokes match-marked')] },
+      fasteners: [R('rstraps', 'Rear driveshaft strap bolts', 4, '1/4-28'), R('fstraps', 'Front driveshaft strap bolts', 4, '1/4-28')],
+      checks: [confirm('marked', 'Shafts and yokes match-marked'), phys('shaftsout', 'Both driveshafts out', { 'wasOff.s-rshaft': true, 'wasOff.s-fshaft': true })] },
     { id: 'c8', phase: 'C', title: 'Transfer case and transmission out', requires: ['c6', 'c7'],
       detail: 'Support the transmission, drop the skid plate, then remove the transfer case and the transmission.',
       tips: ['The skid plate bolts go into threaded inserts in the frame. Soak them, or they spin the insert and you are cutting the frame open.', 'Use a transmission jack or a helper. This is how fingers get broken.', 'Bag and label the bolts for each part as it comes off.'],
-      checks: [phys('skidoff', 'Skid plate unbolted and off', { 'wasOff.skid': true }), confirm('supported', 'Engine supported before the transmission mount came out')] },
+      fasteners: [R('stcase', 'Transfer case mounting nuts', 6, 'M10'), R('sbell', 'Gearbox to engine bolts', 6, 'M10')],
+      checks: [phys('skidoff', 'Skid plate unbolted and off', { 'wasOff.skid': true }), phys('boxout', 'Transfer case and gearbox out', { 'wasOff.s-tcase': true, 'wasOff.s-trans': true }), confirm('supported', 'Engine supported before the transmission mount came out')] },
     { id: 'c9', phase: 'C', title: 'Engine out', requires: ['c2', 'c3', 'c4', 'c5', 'c8'],
       detail: 'Check one last time for anything still attached, then lift the engine with a hoist and load leveler.',
       tips: ['Walk round it twice looking for a forgotten ground strap or hose. The hoist will find it otherwise.'],
-      checks: [confirm('free', 'Nothing still connects the engine to the Jeep')] },
+      fasteners: [R('smounts', 'Engine mount through-bolts', 2, '1/2-13')],
+      checks: [phys('free', 'Nothing still connects the engine to the Jeep', { 'link.gnd-old': 'off' }), phys('engout', 'Engine lifted out', { 'wasOff.s-engine': true })] },
     { id: 'c10', phase: 'C', title: 'Clean and inspect the bay', requires: ['c9'],
       detail: 'Degrease, then check the frame for rust and cracks where the new mounts will go. Remove the old frame brackets if the kit calls for it.',
       tips: ['It will never be this easy to reach again. Fix brake lines, rust and loose wiring now.'],
-      checks: [confirm('frame', 'Frame sound where the mounts will sit')] },
+      fasteners: [R('sbrackets', 'Old frame bracket bolts', 4, 'M10')],
+      checks: [phys('bracketsoff', 'Old mount brackets off the frame', { 'wasOff.s-mounts': true }), confirm('frame', 'Frame sound where the mounts will sit')] },
 
     // ---------------- D ----------------
     { id: 'd1', phase: 'D', title: 'Mock-up: set engine position', requires: ['c10', 'b12', 'b7', 'b10'],
       detail: 'Hang the engine and transmission in place on the hoist with the mounts loose. Move it until every clearance works, then tack the frame brackets.',
       tips: ['Tack, do not weld. Then check everything again with the suspension fully compressed and the steering turned lock to lock.', 'A finger\'s width at rest is not clearance. Engines rock on their mounts.'],
-      checks: [
-        confirm('firewall', 'Clearance to firewall and transmission tunnel'),
-        confirm('pan', 'Oil pan clears the front axle at full compression'),
-        confirm('steer', 'Driver-side exhaust clears the steering shaft'),
-        confirm('hood', 'Hood closes over the intake'),
-        confirm('angle', 'Engine sits level side to side and at the intended tilt')
-      ] },
+      checks: [phys('tacked', 'Engine position set in the Mock-up view and the brackets tacked', { 'mock.tacked': true })] },
     { id: 'd2', phase: 'D', title: 'Finish the frame mounts', requires: ['d1'],
       detail: 'Pull the engine back out, then fully weld or bolt the frame brackets and paint the bare metal.',
       tips: ['If you are not a confident welder, pay one. These welds hold the engine in.'],
@@ -212,19 +217,19 @@
     { id: 'f1', phase: 'F', title: 'Cooling system', requires: ['e2'],
       detail: 'Fit the radiator, fan and shroud. Route both hoses clear of belts and exhaust. Run the steam vent line to the radiator port.',
       tips: ['A fan without a shroud only cools the circle it covers.', 'The steam line must run uphill all the way. A dip in it traps air.'],
-      checks: [confirm('steam', 'Steam vent line connected, not capped'), confirm('clear', 'Hoses clear of belt, fan and exhaust')] },
+      checks: [phys('hoses', 'Both radiator hoses on', { 'link.hose-up': 'on', 'link.hose-low': 'on' }), phys('steam', 'Steam vent line connected, not capped', { 'link.steam': 'on' }), confirm('clear', 'Hoses clear of belt, fan and exhaust')] },
     { id: 'f2', phase: 'F', title: 'Fuel system', requires: ['e2'],
       detail: 'Fit the regulator, run the line to the rail and connect the purge valve to the canister.',
       tips: ['Keep fuel line away from the exhaust and anything that moves. Clamp it every foot or so.'],
-      checks: [confirm('purge', 'Purge line connected to the canister')] },
+      checks: [phys('fuel', 'Fuel line connected at the rail', { 'link.fuel-new': 'on' }), phys('purge', 'Purge line connected to the canister', { 'link.purge': 'on' })] },
     { id: 'f3', phase: 'F', title: 'Exhaust', requires: ['e4'],
       detail: 'Build the exhaust from the manifolds back with the converters and all four oxygen sensors.',
       tips: ['Fit sensor bungs on the top half of the pipe. Sensors at the bottom collect water and die.'],
-      checks: [confirm('sensors', 'Oxygen sensors before and after each converter')] },
+      checks: [phys('sensors', 'Oxygen sensors plugged in before and after each converter', { 'link.o2-1': 'on', 'link.o2-2': 'on', 'link.o2-3': 'on', 'link.o2-4': 'on' })] },
     { id: 'f4', phase: 'F', title: 'Engine wiring', requires: ['e2'], parts: ['threadlocker'],
       detail: 'Lay the harness, mount the computer away from heat and water, and connect power, ignition feed, fuel pump trigger, fan trigger and the diagnostic port.',
       tips: ['Most wiring faults on swaps are grounds. Engine to frame, engine to body, battery to both, on bare metal.', 'Solder or crimp properly and heat-shrink. Twisted wires and tape fail on the trail.'],
-      checks: [confirm('grounds', 'Ground straps on bare metal: engine to frame and engine to body'), confirm('fused', 'Every power feed fused')] },
+      checks: [phys('plugged', 'Harness plugged in at the computer', { 'link.pcm-main': 'on' }), phys('grounds', 'Ground straps on bare metal: engine to frame and engine to body', { 'link.gnd-frame': 'on', 'link.gnd-body': 'on' }), confirm('fused', 'Every power feed fused')] },
     { id: 'f5', phase: 'F', title: 'Computer programmed', requires: ['f4'],
       detail: 'Anti-theft lock removed, tire size and axle ratio set, fan temperatures set. Emissions functions left on.',
       checks: [confirm('tuned', 'Computer reprogrammed and reinstalled')] },
@@ -260,6 +265,7 @@
       detail: 'Key on, engine off: listen for the pump, look for fuel leaks and measure pressure at the rail. Then crank with the fuel pump fuse out until oil pressure shows.',
       tips: ['Extinguisher beside you, not in the cupboard.'],
       checks: [
+        phys('power', 'Battery reconnected, negative cable last', { 'link.bat-pos': 'on', 'link.bat-neg': 'on' }),
         measure('fuel', 'Fuel pressure, key on, engine off', 'psi', 55, 62, 'medium'),
         confirm('leaks', 'No fuel at any joint'),
         confirm('primed', 'Oil pressure built while cranking with fuel disabled')
@@ -288,7 +294,8 @@
   // Socket for each fastener, and which ones must be started by hand. Drafted from memory: LOW confidence, verify on the engine.
   var SOCKET = { drain: '13', valley: '10', knock: '22', oilpsi: '27', intake: '8', pan: '10', 'pan-rear': '10', pump: '10', plugs: 'plug',
     'exh-l': '13', 'exh-r': '13', flex: '15', fly: '15', pp: '13', plates: '15',
-    bell: '15', bellm: '15', conv: '15', mounts: '18', frame: '18', tcase: '15', tcasem: '15', skid: '19', straps: '8' };
+    bell: '15', bellm: '15', conv: '15', mounts: '18', frame: '18', tcase: '15', tcasem: '15', skid: '19', straps: '8',
+    radbolts: '10', exhflange: '15', rstraps: '8', fstraps: '8', stcase: '15', sbell: '15', smounts: '19', sbrackets: '15' };
   // Fasteners that need thread locker on the threads before they go in.
   var PREP = { flex: true, fly: true };
   var HAND_START = { plugs: true, knock: true, oilpsi: true, drain: true };
