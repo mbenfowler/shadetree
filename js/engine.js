@@ -700,6 +700,87 @@
     return { blockers: blockers, symptoms: symptoms, complete: !blockers.length };
   }
 
+  // ---------- taking it out on the road ----------
+  // How well a fastener group is holding: tight | loose (some out, damaged or not pulled up) | out (nothing holding).
+  var LOOSE = ['missing', 'snug', 'loose', 'skipped', 'snapped', 'stripped', 'crossed', 'rounded'];
+  function fitOf(data, state, steps, key, ctx) {
+    var a = key.split('/'), step = steps[a[0]], g = step && step.fasteners.filter(function (f) { return f.id === a[1]; })[0];
+    if (!g) return 'na';
+    var host = boltHost(data, a[0], a[1], ctx), bolts = boltsFor(state, a[0], g, !!(host && host.spec.asFound));
+    if (!bolts.some(function (b) { return b.s !== 'out' && b.dmg !== 'snapped'; })) return 'out';
+    if (bolts.every(function (b) { return b.s === 'found' && !b.dmg; })) return 'tight';
+    var bad = bolts.some(function (b) { return b.s === 'out' || b.dmg; }) ||
+      evaluateGroup(g, bolts).some(function (f) { return LOOSE.indexOf(f.type) !== -1; });
+    return bad ? 'loose' : 'tight';
+  }
+  // The Jeep as plain values for the conditions in data/drive.js: everything in physCtx, plus
+  //   cfg  stock | none | v8      fit.<step>/<group>  tight | loose | out      conn.<link>  on | off
+  //   check.<step>/<id>  pass | pending | fail      mockbad.<id>  a clearance tacked out of range      done.<step>
+  function driveCtx(ctx, data, state) {
+    var pc = physCtx(state), steps = {}, done = state.done || {}, fit = {}, conn = {}, check = {}, bad = {};
+    var active = activeSteps(ctx, data.steps);
+    active.forEach(function (s) { steps[s.id] = s; });
+    active.forEach(function (s) {
+      var cs = (state.checks || {})[s.id] || {};
+      s.fasteners.forEach(function (g) { fit[s.id + '/' + g.id] = fitOf(data, state, steps, s.id + '/' + g.id, ctx); });
+      s.checks.forEach(function (c) {
+        check[s.id + '/' + c.id] = c.type === 'phys' ? (matches(c.needs, pc) ? 'pass' : 'pending') : checkResult(c, cs[c.id]);
+      });
+    });
+    (data.modelParts || []).forEach(function (p) {
+      if (!matches(p.when, ctx)) return;
+      (p.links || []).forEach(function (l) { conn[l.id] = linkOn(l, state) ? 'on' : 'off'; });
+    });
+    mockIssues(data, state).forEach(function (c) { bad[c.id] = true; });
+    var cfg = done.e2 ? 'v8' : (!done.c9 && !pc.off['s-engine']) ? 'stock' : 'none';
+    return Object.assign({}, pc, { cfg: cfg, done: done, fit: fit, conn: conn, check: check, mockbad: bad, steps: steps });
+  }
+  // What happens if you drive it as it stands. rng (optional) settles the gambles on unchecked work.
+  // Returns { cfg, level, items: [{ id, sev, effect, missing, risk, step }], unsure: [{ id, label, step, stepTitle, effect, risk, chance, hit }],
+  //   effects: [{ id, cause, known }], blocked, silent, clean }.
+  //   blocked: a mentor who stops mistakes keeps the keys while anything would break or strand you.
+  //   silent: a mentor who stays silent says nothing unless asked. The list of what you never checked is yours either way.
+  function driveCheck(ctx, data, state, rng) {
+    var dc = driveCtx(ctx, data, state), M = data.drive, items = [], unsure = [], level = state.level || 'journeyman';
+    if (dc.cfg === 'none') {
+      items.push({ id: 'noengine', sev: 'stop', effect: 'noengine', missing: M.none.missing, risk: M.none.risk, step: 'e2' });
+    } else {
+      M.rules.forEach(function (r) {
+        if ((r.cfg !== 'any' && r.cfg !== dc.cfg) || !matches(r.when, ctx) || !matches(r['if'], dc)) return;
+        items.push({ id: r.id, sev: r.sev, effect: r.effect, missing: r.missing, risk: r.risk, step: r.step });
+      });
+    }
+    if (dc.cfg === 'v8') {
+      var tr = testRun(ctx, data, state);
+      if (!tr.complete) {
+        items.push({ id: 'bench', sev: 'stop', effect: 'nostart', risk: M.bench.risk, step: null,
+          missing: 'The engine itself is not finished. ' + tr.blockers.slice(0, 3).join(' ') + (tr.blockers.length > 3 ? ' And ' + (tr.blockers.length - 3) + ' more.' : '') });
+      }
+      tr.symptoms.forEach(function (s) {
+        var k = M.kinds[s.kind] || M.kinds.mech;
+        items.push({ id: 'engine:' + s.where, sev: k.sev, effect: k.effect, missing: s.where + ': ' + s.causes.join(', ') + '.', risk: k.risk, step: null });
+      });
+      mockIssues(data, state).forEach(function (c) {
+        var m = M.mock[c.id];
+        if (m) items.push({ id: 'mock:' + c.id, sev: m.sev, effect: m.effect, missing: c.label + ': ' + c.value + ' ' + c.unit + '.', risk: m.risk, step: 'd1' });
+      });
+      M.unsure.forEach(function (u) {
+        var res = dc.check[u.check], a = u.check.split('/'), step = dc.steps[a[0]];
+        if (!matches(u.when, ctx) || !step || res === undefined || res === 'pass') return;
+        var c = step.checks.filter(function (x) { return x.id === a[1]; })[0];
+        if (res === 'fail') items.push({ id: 'check:' + u.check, sev: 'danger', effect: u.effect, missing: c.label + ': measured out of range.', risk: u.risk, step: a[0] });
+        else unsure.push({ id: u.check, label: c.label, step: a[0], stepTitle: step.title, effect: u.effect, risk: u.risk, chance: u.chance, hit: !!rng && rng() < u.chance });
+      });
+    }
+    var rank = { stop: 0, danger: 1, risk: 2 }, effects = [], seen = {};
+    items.sort(function (x, y) { return rank[x.sev] - rank[y.sev]; });
+    items.forEach(function (i) { if (!seen[i.effect]) { seen[i.effect] = true; effects.push({ id: i.effect, cause: i.missing, known: true }); } });
+    unsure.forEach(function (u) { if (u.hit && !seen[u.effect]) { seen[u.effect] = true; effects.push({ id: u.effect, cause: 'Never confirmed: ' + u.label + '.', known: false }); } });
+    var serious = items.some(function (i) { return i.sev !== 'risk'; });
+    return { cfg: dc.cfg, level: level, items: items, unsure: unsure, effects: effects,
+      blocked: level === 'apprentice' && serious, silent: level === 'master', clean: !items.length && !unsure.length };
+  }
+
   // ---------- how much of the data still needs a human check ----------
   function dataAudit(data) {
     var total = 0, missing = [], unverified = 0;
@@ -740,6 +821,6 @@
     BREAKER_AT: BREAKER_AT, MINUTES: MINUTES, SOAK_MINUTES: SOAK_MINUTES, REPAIR: REPAIR, physCtx: physCtx, jointFaults: jointFaults,
     actOnBolt: actOnBolt, evaluateGroup: evaluateGroup, faultText: faultText, repairBolt: repairBolt, boltHost: boltHost, canLift: canLift, testRun: testRun,
     applyTorque: applyTorque, groupComplete: groupComplete, checkResult: checkResult, stepStatus: stepStatus,
-    evaluateWear: evaluateWear, buildBom: buildBom, projectIssues: projectIssues, dataAudit: dataAudit
+    driveCtx: driveCtx, driveCheck: driveCheck, evaluateWear: evaluateWear, buildBom: buildBom, projectIssues: projectIssues, dataAudit: dataAudit
   };
 });

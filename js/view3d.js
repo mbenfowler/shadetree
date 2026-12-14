@@ -11,7 +11,7 @@ window.ShadetreeView = (function () {
   var host = null, running = false;
   var view = { scene: 'vehicle', mode: 'now', seeThrough: true, explode: 0, selected: null, hover: null, hoverBolt: null,
     group: null, pulled: {}, hidden: {}, cams: {}, toast: null, report: null, showCauses: false,
-    tool: { type: 'ratchet', socket: '10', setting: 18, unit: 'lb-ft', ext: false }, say: null, tipIdx: {}, seen: {}, run: null, sound: true };
+    tool: { type: 'ratchet', socket: '10', setting: 18, unit: 'lb-ft', ext: false }, predrive: null, askWalt: false, driving: false, say: null, tipIdx: {}, seen: {}, run: null, sound: true };
   var MODES = [['before', 'As it sits'], ['now', 'Right now'], ['mock', 'Mock-up'], ['after', 'Finished']];
   var LINKCOLOR = { plug: 0x3fbf7f, hose: 0x3f86c9, fuel: 0xd04a3a, power: 0xe6c530, ground: 0xb07a40 };
   var NOTE = 'Schematic only: shapes and positions are approximate. Drag to orbit, scroll to zoom, right-drag to pan.';
@@ -405,7 +405,7 @@ window.ShadetreeView = (function () {
     api.refreshTabs();
   }
   function onKey(e) {
-    if (!host || view.mode !== 'mock' || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;
+    if (!host || view.driving || view.mode !== 'mock' || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;
     var k = { ArrowLeft: ['dx', -1], ArrowRight: ['dx', 1], ArrowUp: ['dy', 1], ArrowDown: ['dy', -1], q: ['tilt', -1], e: ['tilt', 1] }[e.key];
     if (!k) return;
     e.preventDefault();
@@ -610,7 +610,7 @@ window.ShadetreeView = (function () {
     if (host && view.toast && now > view.toast.until) { view.toast = null; showToast(); }
     if (host && view.say && now > view.say.until) { view.say = null; showMentor(); }
     S.controls.update();
-    S.renderer.render(S.scene, S.camera);
+    if (!view.driving) S.renderer.render(S.scene, S.camera);   // the driving scene has the screen
     window.requestAnimationFrame(tick);
   }
 
@@ -817,7 +817,8 @@ window.ShadetreeView = (function () {
       }).join('') + '</select></label>' +
         '<label title="Parts lift off by themselves when their last fastener is out, and refit themselves when you start bolting them down."><input type="checkbox" data-v="smart"' + (snap.st.smart ? ' checked' : '') + '> Smart parts</label>' +
         (view.scene === 'bench' ? '<button type="button" class="primary" data-v="fire"' + (view.run ? ' disabled' : '') + '>Fire it up</button>' +
-          '<label><input type="checkbox" data-v="sound"' + (view.sound ? ' checked' : '') + '> Sound</label>' : '') +
+          '<label><input type="checkbox" data-v="sound"' + (view.sound ? ' checked' : '') + '> Sound</label>' :
+          '<button type="button" class="primary" data-v="drive">Go driving</button>') +
         '<span class="v3d-hud">Shop time <strong>' + clock(snap.st.clock || 0) + '</strong> &middot; Spent <strong>$' + (snap.st.spent || 0) + '</strong> &middot; Score <strong>' + E.score(snap.ctx, D, snap.st).total + '</strong></span>';
     }
     return html;
@@ -844,7 +845,44 @@ window.ShadetreeView = (function () {
     return html + '<span class="hint">' + hint + '</span>';
   }
 
+  // Before the keys change hands: what you never checked, and what the mentor can see is wrong.
+  // The mentor rules are the garage's: one who stops mistakes keeps the keys, one who stays silent has to be asked.
+  function predriveHtml() {
+    var p = view.predrive, L = (D.drive || {}).lines || {}, name = esc((D.mentor || {}).name || 'Mentor'), quiet = p.silent && !view.askWalt;
+    var SEV = { stop: ['blocker', 'will not go'], danger: ['error', 'will break'], risk: ['warning', 'will run badly'] };
+    function go(step) { return step ? '<button type="button" data-v="goto" data-id="' + esc(step) + '">Go</button>' : ''; }
+    var html = '<div class="card v3d-report v3d-predrive"><h2 class="v3d-name">Before you take it out</h2>';
+    if (p.unsure.length) {
+      html += '<h3>You never checked these (' + p.unsure.length + ')</h3><p class="sub">Nobody knows how they will go. Each one is a gamble.</p>' + p.unsure.map(function (u) {
+        return '<div class="v3d-row"><span class="g">' + esc(u.label) + '<br><span class="sub">' + (quiet ? esc(u.stepTitle) : esc(u.risk)) + '</span></span>' + go(u.step) + '</div>';
+      }).join('');
+    }
+    if (quiet) html += '<h3>' + name + '</h3><p>He looks at the Jeep, looks at you, and says nothing.</p>';
+    else if (p.items.length) {
+      html += '<h3>' + name + ': what is missing, and what it will do (' + p.items.length + ')</h3>' + p.items.map(function (i) {
+        return '<div class="v3d-row"><span class="g"><span class="badge ' + SEV[i.sev][0] + '">' + SEV[i.sev][1] + '</span>' + esc(i.missing) + '<br><span class="sub">' + esc(i.risk) + '</span></span>' + go(i.step) + '</div>';
+      }).join('');
+    }
+    var last = quiet ? '' : p.blocked ? L.blocked : p.items.length ? L.warned : p.unsure.length ? L.unsure : L.clean;
+    if (last) html += '<p><strong>' + name + '</strong> ' + esc(last) + '</p>';
+    return html + '<div class="actions">' + (quiet ? '<button type="button" data-v="driveask">Ask ' + name + '</button>' : '') +
+      (p.blocked ? '' : '<button type="button" class="primary" data-v="drivego">' + (!quiet && (p.items.length || p.unsure.length) ? 'Drive it anyway' : 'Drive it') + '</button>') +
+      '<button type="button" data-v="driveback">Back to the garage</button></div></div>';
+  }
+  function startDrive(snap) {
+    var el = host.querySelector('.v3d-drive');
+    if (!window.ShadetreeDrive || !el) return;
+    var plan = E.driveCheck(snap.ctx, D, snap.st, Math.random);
+    if (plan.blocked) return;
+    view.predrive = null; view.driving = true; view.say = null;
+    el.classList.add('on');
+    window.ShadetreeDrive.start(el, { plan: plan, ctx: snap.ctx, sound: view.sound,
+      onDone: function (res) { api.driveDone(res); },
+      onClose: function () { view.driving = false; el.classList.remove('on'); if (host) { refresh(); api.refreshTabs(); } } });
+  }
+
   function reportHtml(snap) {
+    if (view.predrive) return predriveHtml();
     var r = view.report;
     if (!r) return '';
     var html = '<div class="card v3d-report">', hide = snap.level === 'master' && !view.showCauses;
@@ -1043,9 +1081,13 @@ window.ShadetreeView = (function () {
     else if (act === 'unit') view.tool.unit = id;
     else if (act === 'fire') { startRun(snap); api.refreshTabs(); }
     else if (act === 'causes') view.showCauses = true;
+    else if (act === 'drive') { view.predrive = E.driveCheck(snap.ctx, D, snap.st); view.askWalt = false; view.report = null; view.selected = null; view.group = null; }
+    else if (act === 'driveask') view.askWalt = true;
+    else if (act === 'driveback') view.predrive = null;
+    else if (act === 'drivego') { startDrive(snap); return; }
     else if (act === 'closereport') view.report = null;
     else if (act === 'reset') { view.pulled = {}; view.hidden = {}; view.explode = 0; delete view.cams[view.scene]; applyCamera(); }
-    else if (act === 'goto') { api.gotoStep(id); return; }
+    else if (act === 'goto') { view.predrive = null; api.gotoStep(id); return; }
     else if (act === 'done') { api.setDone(id, true); return; }
     refresh();
   }
@@ -1074,7 +1116,7 @@ window.ShadetreeView = (function () {
     }
     el.innerHTML = '<div class="v3d"><div class="v3d-canvas"></div><div class="v3d-left"><div class="v3d-tools"></div><div class="v3d-job"></div></div><div class="v3d-mentor" aria-live="polite"></div><div class="v3d-run"></div>' +
       '<div class="v3d-panel"></div><div class="v3d-tray"></div><div class="v3d-toast" role="status"></div><div class="v3d-reportwrap"></div>' +
-      '<div class="v3d-note">Schematic only: shapes and positions are approximate. Drag to orbit, scroll to zoom, right-drag to pan.</div></div>';
+      '<div class="v3d-note">Schematic only: shapes and positions are approximate. Drag to orbit, scroll to zoom, right-drag to pan.</div><div class="v3d-drive"></div></div>';
     el.querySelector('.v3d-canvas').appendChild(S.renderer.domElement);
     el.onclick = onClick;
     el.oninput = onInput;
@@ -1084,7 +1126,11 @@ window.ShadetreeView = (function () {
     if (!running) { running = true; tick(); }
   }
 
-  function unmount() { if (view.run) endRun(); running = false; host = null; }
+  function unmount() {
+    if (view.run) endRun();
+    if (view.driving && window.ShadetreeDrive) { window.ShadetreeDrive.stop(); view.driving = false; }
+    view.predrive = null; running = false; host = null;
+  }
 
   return { mount: mount, unmount: unmount, view: view, _scene: function () { return S; },
     setScene: function (n) { setScene(n); refresh(); }, openGroup: focusGroup,

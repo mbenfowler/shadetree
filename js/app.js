@@ -11,7 +11,7 @@
   function fresh() {
     return { profile: clone(D.defaultProfile), done: {}, bolts: {}, checks: {}, bom: {}, wear: {},
       phys: { off: {}, wasOff: {}, flags: {}, gasket: {}, fresh: {}, links: {}, tags: {} }, level: 'journeyman', smart: true, repairs: 0, tested: false, clock: 0, spent: 0,
-      mishaps: [], mock: { dx: 0, dy: 0, tilt: 0, tacked: false } };
+      mishaps: [], mock: { dx: 0, dy: 0, tilt: 0, tacked: false }, drive: { runs: 0, passed: false, last: null } };
   }
   // Turn saved or imported data back into a full project, or null if it is not one.
   function adopt(s) {
@@ -22,6 +22,7 @@
     ['done', 'bolts', 'checks', 'bom', 'wear'].forEach(function (k) { if (!s[k] || typeof s[k] !== 'object') s[k] = {}; });
     if (!Array.isArray(s.mishaps)) s.mishaps = [];
     s.mock = Object.assign({}, f.mock, s.mock);
+    s.drive = Object.assign({}, f.drive, s.drive);
     s.clock = Number(s.clock) || 0; s.spent = Number(s.spent) || 0; s.repairs = Number(s.repairs) || 0;
     return s;
   }
@@ -311,7 +312,8 @@
     return '<p class="lead">The job judged the way a shop would judge it: time, money, damage, and work that comes back. ' +
       (sc.finished ? 'Every step is done. This is the final result.' : 'This is the running score for the work so far: ' + sc.done + ' of ' + sc.steps + ' steps done.') + '</p>' +
       '<div class="tiles">' + tile('Score', sc.total + ' / 100', 'Target: ' + sc.target + ' for Master mechanic') + tile('Grade', sc.grade, 'Mentor: ' + state.level) +
-      tile('Shop time', (h ? h + ' h ' : '') + m + ' min', 'Par for the work touched: ' + sc.par + ' min') + tile('Spent', '$' + (state.spent || 0), 'Parts and repairs') + '</div>' +
+      tile('Shop time', (h ? h + ' h ' : '') + m + ' min', 'Par for the work touched: ' + sc.par + ' min') + tile('Spent', '$' + (state.spent || 0), 'Parts and repairs') +
+      tile('Driving test', state.drive.passed ? 'Passed' : state.drive.runs ? 'Not yet' : 'Not driven', state.drive.runs + ' drive' + (state.drive.runs === 1 ? '' : 's') + ' so far. Vehicle tab, Go driving.') + '</div>' +
       '<div class="card"><table><thead><tr><th>What</th><th>How it went</th><th>Points</th></tr></thead><tbody>' + sc.lines.map(function (l) {
         return '<tr><td>' + esc(l.label) + '</td><td>' + esc(l.detail) + '</td><td>' + (l.points > 0 ? '+' : '') + l.points + '</td></tr>';
       }).join('') + '</tbody></table></div>' +
@@ -428,6 +430,14 @@
       } else delete state.phys.off[partId];
       state.clock += 2;
       state.tested = false;
+      save();
+    },
+    // The bill for a drive: shop time, money, and whatever broke goes on the record as a mishap.
+    driveDone: function (res) {
+      state.clock += res.minutes || 0; state.spent += res.cost || 0;
+      (res.incidents || []).forEach(function (i) { if (i.kind === 'broke') state.mishaps.push({ id: 'drive-' + i.effect, text: 'On the road: ' + i.symptom }); });
+      if (res.hits) state.mishaps.push({ id: 'drive-hit', text: 'On the road: hit something ' + res.hits + ' time' + (res.hits === 1 ? '' : 's') + '.' });
+      state.drive = { runs: (state.drive.runs || 0) + (res.left ? 1 : 0), passed: state.drive.passed || !!res.passed, last: res.left ? (res.passed ? 'passed' : 'failed') : state.drive.last };
       save();
     },
     set: function (key, value) { state[key] = value; save(); },

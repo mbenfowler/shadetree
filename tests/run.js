@@ -3,6 +3,7 @@ const assert = require('assert');
 const E = require('../js/engine.js');
 const data = Object.assign({}, require('../data/platform.js'), require('../data/swap.js'), require('../data/steps.js'), require('../data/model.js'));
 require('../data/bench.js'); // adds the engine sub-parts to data.modelParts
+Object.assign(data, require('../data/drive.js'));
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
 let passed = 0;
@@ -484,6 +485,79 @@ test('bench parts come and go with the plan', () => {
   assert(E.partVisible(intake, 'now', ctx, {}, { b5: true }), 'still fitted before removal');
   assert(!E.partVisible(plates, 'now', ctx, {}, {}) && E.partVisible(plates, 'now', ctx, {}, { b12: true }));
   assert(!E.partVisible(part('e-fly'), 'after', ctx, {}, {}) && E.partVisible(part('e-flex'), 'after', ctx, {}, {}));
+});
+
+const blank = () => ({ done: {}, bolts: {}, checks: {}, phys: { off: {}, wasOff: {}, flags: {}, gasket: {}, fresh: {}, links: {}, tags: {} }, mishaps: [], mock: { dx: 0, dy: 0, tilt: 0, tacked: false }, level: 'journeyman' });
+
+test('driving rules only name things that exist', () => {
+  const M = data.drive, fx = M.effects, links = new Set(), groups = new Set(), checks = new Set();
+  data.modelParts.forEach((p) => (p.links || []).forEach((l) => links.add(l.id)));
+  data.steps.forEach((st) => { (st.fasteners || []).forEach((g) => groups.add(st.id + '/' + g.id)); (st.checks || []).forEach((c) => checks.add(st.id + '/' + c.id)); });
+  const walk = (cond) => Object.keys(cond).forEach((k) => {
+    if (k === 'any') return cond.any.forEach(walk);
+    if (k === 'not') return walk(cond.not);
+    if (k.startsWith('fit.')) assert(groups.has(k.slice(4)), 'no fastener group ' + k);
+    if (k.startsWith('conn.')) assert(links.has(k.slice(5)), 'no connection ' + k);
+  });
+  M.rules.forEach((r) => { assert(fx[r.effect], r.id + ' has unknown effect ' + r.effect); assert(r.missing && r.risk, r.id + ' needs both texts'); walk(r.if); });
+  M.unsure.forEach((u) => { assert(fx[u.effect], u.check + ' has unknown effect'); assert(checks.has(u.check), 'no check ' + u.check); assert(u.chance > 0 && u.chance <= 1); });
+  Object.keys(M.kinds).concat(Object.keys(M.mock)).forEach((k) => assert(fx[(M.kinds[k] || M.mock[k]).effect], k));
+  data.mockup.checks.forEach((c) => assert(M.mock[c.id], 'mock-up clearance ' + c.id + ' has no driving consequence'));
+});
+
+test('the Jeep as it sits drives clean; take it apart and it does not', () => {
+  const ctx = E.buildContext(data.defaultProfile, data), st = blank();
+  let r = E.driveCheck(ctx, data, st);
+  assert.strictEqual(r.cfg, 'stock');
+  assert(r.clean && !r.blocked && !r.effects.length);
+  st.phys.links['bat-neg'] = 'off'; st.phys.flags.drained = true;
+  r = E.driveCheck(ctx, data, st);
+  assert.deepStrictEqual(r.items.map((i) => i.effect), ['dead', 'coolantdump']);
+  assert.deepStrictEqual(r.items.map((i) => i.sev), ['stop', 'danger']);
+  // rear driveshaft strap bolts: one out is loose, all out is no drive
+  const g = data.steps.find((x) => x.id === 'c7').fasteners.find((f) => f.id === 'rstraps');
+  const st2 = blank(), bolts = E.newBolts(g, true);
+  bolts[0].s = 'out'; st2.bolts.c7 = { rstraps: bolts };
+  assert.strictEqual(E.driveCtx(ctx, data, st2).fit['c7/rstraps'], 'loose');
+  assert(E.driveCheck(ctx, data, st2).effects.some((e) => e.id === 'shaftdrop'));
+  bolts.forEach((b) => { b.s = 'out'; });
+  assert(E.driveCheck(ctx, data, st2).effects.some((e) => e.id === 'nomove'));
+  // engine out and nothing in yet
+  const st3 = blank(); st3.done.c9 = true;
+  assert.deepStrictEqual(E.driveCheck(ctx, data, st3).effects.map((e) => e.id), ['noengine']);
+});
+
+test('mentor rules at the garage door', () => {
+  const ctx = E.buildContext(data.defaultProfile, data), st = blank();
+  st.phys.links['bat-neg'] = 'off';
+  st.level = 'apprentice'; assert(E.driveCheck(ctx, data, st).blocked, 'a mentor who stops mistakes keeps the keys');
+  st.level = 'journeyman'; let r = E.driveCheck(ctx, data, st); assert(!r.blocked && !r.silent);
+  st.level = 'master'; r = E.driveCheck(ctx, data, st); assert(!r.blocked && r.silent && r.items.length === 1);
+  // a fault that only makes it run badly does not cost an apprentice the keys
+  const st2 = blank(); st2.level = 'apprentice'; st2.phys.links['gnd-old'] = 'off';
+  r = E.driveCheck(ctx, data, st2); assert(r.items.length === 1 && r.items[0].sev === 'risk' && !r.blocked);
+});
+
+test('an unfinished swap: what is missing is certain, what was never checked is a gamble', () => {
+  const ctx = E.buildContext(data.defaultProfile, data), st = blank();
+  st.done = { c9: true, e2: true };
+  const none = E.driveCheck(ctx, data, st, () => 0.999), all = E.driveCheck(ctx, data, st, () => 0);
+  assert.strictEqual(none.cfg, 'v8');
+  ['nomove', 'nostart', 'coolantdump', 'engineshift'].forEach((id) => assert(none.effects.some((e) => e.id === id && e.known), id));
+  assert(none.items[0].sev === 'stop', 'worst first');
+  assert(none.unsure.some((u) => u.id === 'f6/wot') && none.unsure.every((u) => !u.hit));
+  assert(!none.effects.some((e) => e.id === 'stuck'));
+  const stuck = all.effects.find((e) => e.id === 'stuck');
+  assert(stuck && stuck.known === false && /Never confirmed/.test(stuck.cause));
+  // tick the check and it is no longer a gamble
+  st.checks.f6 = { wot: true };
+  assert(!E.driveCheck(ctx, data, st, () => 0).unsure.some((u) => u.id === 'f6/wot'));
+  // a clearance tacked wrong at mock-up comes along for the ride
+  st.mock = { dx: 0, dy: 0, tilt: 0, tacked: true };
+  const bad = E.driveCheck(ctx, data, st);
+  assert(bad.items.some((i) => i.id === 'mock:pan' && i.effect === 'panstrike'));
+  st.mock = { dx: 1, dy: 1, tilt: 4, tacked: true };
+  assert(!E.driveCheck(ctx, data, st).items.some((i) => i.id.indexOf('mock:') === 0));
 });
 
 console.log('\n' + passed + ' tests passed');

@@ -27,7 +27,9 @@ To correct or confirm a spec, edit the file in `data/`, then set `verified: true
 | `data/model.js` | The schematic 3D model: each part as boxes, cylinders and tubes |
 | `data/bench.js` | The V8 split into sub-parts, with a 3D position for every bolt in the engine-on-the-stand steps |
 | `js/app.js` | The interface |
+| `data/drive.js` | What each unfinished job does once the Jeep is driven: game rules, not measurements |
 | `js/view3d.js` | The 3D vehicle view |
+| `js/drive.js` | The driving test: yard, garage, road and the Jeep |
 | `vendor/` | three.js r147 (MIT licence), kept locally so the app works offline |
 | `tests/run.js` | Logic tests: `node tests/run.js` |
 
@@ -60,3 +62,20 @@ Socket sizes, seized bolts, symptoms, minutes and dollar figures are game drafts
 - **Connections** are the coloured balls on the model: battery cables, harness plugs, hoses, the fuel line, ground straps, oxygen sensors. Click them with Hand; Number tape tags a plug first. Doing one unsafely (positive cable first, a hose before draining, a fuel line under pressure) is a mishap that costs time and points. A part will not lift out while anything is still connected to it.
 - **Mock-up** is a view of its own. Move and tilt the engine with the buttons or the arrow keys and Q/E until every clearance is good, then tack the brackets. A bad position can be tacked above the strict mentor level, and is reported later. The clearance numbers are an invented model with real trade-offs, in `data/model.js`.
 - **Scorecard** tab: 100 minus points for time over par, wasted money, repairs, mishaps and faults left in finished steps. Par times and penalties are game values in `js/engine.js`.
+
+## The driving test
+
+**Vehicle tab, Whole vehicle, Go driving.** The Jeep can be driven at any point in the job, and how it goes depends on the state of the work.
+
+Before the keys change hands a card shows two lists:
+
+- **What you never checked.** Checks in the Plan that nobody has ticked. The game does not know how these will go, so each one is a gamble settled when you set off.
+- **What the mentor can see is wrong, and what it will do.** Loose or missing fasteners, connections left apart, faults carried over from the engine build, and clearances tacked wrong at mock-up.
+
+The mentor setting works as it does in the garage: one who stops mistakes keeps the keys while anything would break or strand you, one who checks finished steps tells you everything and lets you go, and one who stays silent says nothing unless asked.
+
+The test is a lap: out of the yard without hitting anything, 45 mph on the straight, stop in the box, hold the road through two bends, cross the speed bump at 15 mph or less, and back into the garage. Whatever is wrong shows up on the way: it will not start, it will not move, it overheats, it loses oil pressure, the driveshaft drops, the throttle sticks. Watch the gauges. Switching the ignition off in time (I) is the difference between a tow and an engine. Damage, tows and fence repairs go on the job's clock, bill and mishap list.
+
+Controls: W or up for gas, S or down for brake and then reverse, A and D or left and right to steer, Space for the handbrake, I for the ignition, C for the camera, R to be put back on the road, Esc to end the drive.
+
+The rules are in `data/drive.js`. They are game values with the same unverified status as everything else.
