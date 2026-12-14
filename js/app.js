@@ -90,7 +90,10 @@
       '<h2>Project file</h2><div class="card"><p>Your project and progress are kept in this browser. Save a copy to a file to back it up or send it to someone else.</p>' +
       '<div class="actions"><button type="button" class="primary" data-act="export">Save project to a file</button>' +
       '<label class="filebtn">Load a project file <input type="file" id="importfile" accept=".json,application/json"></label>' +
-      '<span class="why" id="importmsg">' + esc(ui.importMsg || '') + '</span></div></div>';
+      '<span class="why" id="importmsg">' + esc(ui.importMsg || '') + '</span></div>' +
+      '<h3>Or as text</h3><p class="sub">If saving a file does nothing where this is hosted, copy the project as text and keep it in a note or an email. Paste one here to load it.</p>' +
+      '<textarea id="projecttext" rows="4" aria-label="Project as text" placeholder="Paste a project here"></textarea>' +
+      '<div class="actions"><button type="button" data-act="copytext">Copy this project as text</button><button type="button" data-act="loadtext">Load the pasted text</button></div></div>';
   }
 
   // ---------- compatibility ----------
@@ -476,6 +479,16 @@
     } else if (act === 'export') {
       exportProject();
       return;
+    } else if (act === 'copytext') {
+      var box = document.getElementById('projecttext'), msg = document.getElementById('importmsg');
+      box.value = window.ShadetreeApp.exportText();
+      box.select();
+      var done = function (ok) { msg.textContent = ok ? 'Copied.' : 'Select the text in the box and copy it.'; };
+      try { navigator.clipboard.writeText(box.value).then(function () { done(true); }, function () { done(false); }); } catch (err) { done(false); }
+      return;
+    } else if (act === 'loadtext') {
+      importProject(document.getElementById('projecttext').value);
+      return;
     } else if (act === 'complete') {
       state.done[sid] = true;
     } else if (act === 'undo') {
@@ -549,7 +562,14 @@
   });
 
   document.getElementById('reset').addEventListener('click', function () {
-    if (!window.confirm('Clear all progress and go back to the starting assumptions?')) return;
+    // Two clicks instead of a browser dialog, which some hosts block.
+    var btn = this;
+    if (!btn.armed) {
+      btn.armed = true; btn.textContent = 'Click again to clear everything';
+      setTimeout(function () { btn.armed = false; btn.textContent = 'Reset project'; }, 4000);
+      return;
+    }
+    btn.armed = false; btn.textContent = 'Reset project';
     state = fresh();
     ui.open = {}; ui.errors = {};
     save();

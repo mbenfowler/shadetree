@@ -163,3 +163,4 @@ svg.bolts g.ro { cursor: default; }
 .v3d-mentor .card { margin-top: 0; }
 @media (max-width: 1000px) { .v3d-mentor { position: static; margin-top: 10px; } }
 .v3d-row button + button { margin-left: 6px; }
+#projecttext { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-family: Consolas, monospace; font-size: 12px; }
