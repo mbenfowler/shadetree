@@ -1,6 +1,7 @@
 /* 3D view. Draws data/model.js and data/bench.js with three.js.
-   Two scenes share one canvas: the whole vehicle, and the engine on the bench with every bolt clickable.
-   Bolt clicks go through the same torque logic as the Plan tab, so progress is shared.
+   Two scenes share one canvas: the whole vehicle, and the engine on the bench where the work is done by hand:
+   pick a tool and socket, set the torque wrench, undo, lift off, refit and torque every fastener on the model.
+   All rules live in engine.js; this file draws, animates and passes clicks on.
    The scene is built once and kept alive between tab switches so the camera does not reset. */
 window.ShadetreeView = (function () {
   'use strict';
@@ -9,12 +10,15 @@ window.ShadetreeView = (function () {
   var api = null;        // hooks into the app
   var host = null, running = false;
   var view = { scene: 'vehicle', mode: 'now', seeThrough: true, explode: 0, selected: null, hover: null, hoverBolt: null,
-    group: null, pulled: {}, hidden: {}, cams: {} };
+    group: null, pulled: {}, hidden: {}, cams: {}, toast: null, report: null, showCauses: false,
+    tool: { type: 'ratchet', socket: '10', setting: 18, unit: 'lb-ft' } };
   var MODES = [['before', 'As it sits'], ['now', 'Right now'], ['after', 'Finished']];
   var SCENES = { vehicle: { label: 'Whole vehicle', cam: [118, 78, 132], target: [5, 26, 0], center: [5, 20, 0], spread: 42 },
     bench: { label: 'Engine on the bench', cam: [78, 50, -44], target: [37, 28, 0], center: [37, 27, 0], spread: 13 } };
-  var BOLT = { bolt: { r: 0.72, h: 0.55, color: 0x9aa0a8 }, sensor: { r: 0.8, h: 1.5, color: 0x9aa0a8 }, plug: { r: 0.45, h: 1.9, color: 0xe8e8e8 } };
-  var COLOR = { part: 0xf0a030, full: 0x4fb477 };
+  var BOLT = { bolt: { r: 0.72, h: 0.55 }, sensor: { r: 0.8, h: 1.5 }, plug: { r: 0.45, h: 1.9 } };
+  var COLOR = { fresh: 0xb9bec6, found: 0x7d7468, oiled: 0x3f86c9, hand: 0xe6e9ee, hole: 0x0d0e10, part: 0xf0a030, full: 0x4fb477, bad: 0xe5534b };
+  var TOOLS = [['hand', 'Hand'], ['ratchet', 'Ratchet'], ['torque', 'Torque wrench'], ['oil', 'Penetrating oil']];
+  var LEVELS = [['apprentice', 'stops mistakes'], ['journeyman', 'checks finished steps'], ['master', 'stays silent']];
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -23,6 +27,7 @@ window.ShadetreeView = (function () {
   }
   function sceneOf(part) { return part.scene || 'vehicle'; }
   function partById(id) { return D.modelParts.filter(function (p) { return p.id === id; })[0]; }
+  function lower(name) { return name.charAt(0).toLowerCase() + name.slice(1); }
 
   // Everything about the project that the view needs, worked out once per repaint.
   function snapshot() {
@@ -33,27 +38,37 @@ window.ShadetreeView = (function () {
       status[s.id] = E.stepStatus(s, st);
       if (status[s.id].status !== 'locked') ready[s.id] = true;
     });
-    return { st: st, ctx: ctx, byId: byId, status: status, ready: ready, done: st.done || {} };
+    return { st: st, ctx: ctx, byId: byId, status: status, ready: ready, done: st.done || {}, off: (st.phys || {}).off || {},
+      level: st.level || 'journeyman' };
   }
 
   function groupOf(snap, stepId, groupId) {
     var step = snap.byId[stepId];
     return step ? step.fasteners.filter(function (f) { return f.id === groupId; })[0] : null;
   }
-  function countsOf(snap, stepId, g) {
-    var c = ((snap.st.fasteners || {})[stepId] || {})[g.id];
-    return (c && c.length === g.qty) ? c : E.emptyCounts(g);
+  function hostOf(stepId, groupId) { return E.boltHost(D, stepId, groupId); }
+  function boltsOf(snap, stepId, g) {
+    var where = hostOf(stepId, g.id);
+    return E.boltsFor(snap.st, stepId, g, !!(where && where.spec.asFound));
   }
+  function working() { return view.scene === 'bench' && view.mode === 'now'; }
 
   function present(part, snap) {
     if (sceneOf(part) !== view.scene) return false;
-    if (!E.partVisible(part, view.mode, snap.ctx, snap.done, snap.ready)) return false;
-    if (view.mode === 'now' && part.afterGroup) {
-      var g = groupOf(snap, part.afterGroup.step, part.afterGroup.group);
-      if (g && !E.groupComplete(g, countsOf(snap, part.afterGroup.step, g))) return false;
+    if (working()) {
+      // on the bench, what you see is what is physically there: donor parts always, new parts once their step is open
+      if (!E.matches(part.when, snap.ctx)) return false;
+      if (!part.stock && !E.partVisible(part, 'now', snap.ctx, snap.done, snap.ready)) return false;
+      if (part.afterGroup) {
+        var g = groupOf(snap, part.afterGroup.step, part.afterGroup.group);
+        if (g && !E.groupComplete(g, boltsOf(snap, part.afterGroup.step, g))) return false;
+      }
+      return true;
     }
-    return true;
+    return E.partVisible(part, view.mode, snap.ctx, snap.done, snap.ready);
   }
+  function isOn(part, snap) { return present(part, snap) && !(working() && snap.off[part.id]); }
+  function bolted(part) { return !part.fixed && (part.bolts || []).some(function (b) { return b.holds !== false; }); }
 
   // ---------- building meshes ----------
   function makeMesh(sh) {
@@ -156,12 +171,12 @@ window.ShadetreeView = (function () {
       (part.bolts || []).forEach(function (spec) {
         var style = BOLT[spec.style || 'bolt'];
         boltPoints(spec.place).forEach(function (pt, index) {
-          var m = new THREE.Mesh(new THREE.CylinderGeometry(style.r, style.r, style.h, 6), new THREE.MeshLambertMaterial({ color: style.color }));
-          m.position.copy(pt.p).addScaledVector(pt.n, style.h / 2);
+          var m = new THREE.Mesh(new THREE.CylinderGeometry(style.r, style.r, style.h, 6), new THREE.MeshLambertMaterial({ color: COLOR.fresh }));
           m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), pt.n);
-          m.userData = { id: part.id, bolt: { step: spec.step, group: spec.group, index: index }, base: style.color };
-          m.userData.labelAt = pt.p.clone().addScaledVector(pt.n, style.h + 0.9);
-          m.userData.n = pt.n.clone();
+          m.userData = { id: part.id, bolt: { step: spec.step, group: spec.group, index: index }, n: pt.n.clone(),
+            home: pt.p.clone().addScaledVector(pt.n, style.h / 2), seat: pt.p.clone().addScaledVector(pt.n, 0.06),
+            labelAt: pt.p.clone().addScaledVector(pt.n, style.h + 0.9) };
+          m.position.copy(m.userData.home);
           g.add(m);
           pickable.push(m);
           bolts.push(m);
@@ -171,7 +186,7 @@ window.ShadetreeView = (function () {
       groups[part.id] = g;
     });
 
-    // torque wrench that swings on each good click (local y = bolt axis)
+    // the tool in your hand, shown on the bolt while it works (local y = bolt axis)
     var wrench = new THREE.Group(), steel = new THREE.MeshLambertMaterial({ color: 0xd8dce2 }), grip = new THREE.MeshLambertMaterial({ color: 0xc0392b });
     var head = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.9, 20), steel);
     head.position.y = 0.45;
@@ -184,7 +199,7 @@ window.ShadetreeView = (function () {
     wrench.visible = false;
     scene.add(wrench);
 
-    // floating label that shows the torque for the bolt you should do next
+    // floating label that shows the torque for the bolt to do next (only while the mentor is helping)
     var specCanvas = document.createElement('canvas');
     specCanvas.width = 512; specCanvas.height = 128;
     var spec = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(specCanvas), depthTest: false, transparent: true }));
@@ -194,7 +209,8 @@ window.ShadetreeView = (function () {
     scene.add(spec);
 
     S = { renderer: renderer, scene: scene, camera: camera, controls: controls, groups: groups, pickable: pickable, bolts: bolts,
-      ray: new THREE.Raycaster(), down: null, wrench: wrench, spec: spec, specCanvas: specCanvas, specText: '', specAt: null, anims: [] };
+      ray: new THREE.Raycaster(), down: null, wrench: wrench, grip: grip, spec: spec, specCanvas: specCanvas, specText: '', specAt: null,
+      anims: [], off: {} };
     applyCamera();
 
     var el = renderer.domElement;
@@ -227,15 +243,11 @@ window.ShadetreeView = (function () {
     S.controls.target.set(t[0], t[1], t[2]);
     S.controls.update();
   }
-  function rememberCamera() {
-    if (!S) return;
-    view.cams[view.scene] = { p: S.camera.position.toArray(), t: S.controls.target.toArray() };
-  }
   function setScene(name) {
     if (name === view.scene) return;
-    rememberCamera();
+    if (S) view.cams[view.scene] = { p: S.camera.position.toArray(), t: S.controls.target.toArray() };
     view.scene = name; view.selected = null; view.group = null; view.hover = null;
-    applyCamera();
+    if (S) applyCamera();
   }
 
   function pick(e) {
@@ -249,56 +261,76 @@ window.ShadetreeView = (function () {
     return hit ? hit.object.userData : null;
   }
 
+  function boltMesh(b) {
+    return S.bolts.filter(function (m) { var x = m.userData.bolt; return x.step === b.step && x.group === b.group && x.index === b.index; })[0];
+  }
+  function animate(mesh, type) {
+    if (!mesh) return;
+    S.anims = S.anims.filter(function (a) { return a.mesh !== mesh; });
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), mesh.userData.n);
+    S.anims.push({ type: type, mesh: mesh, t0: performance.now(), dur: type === 'deny' ? 520 : 420, base: mesh.quaternion.clone() });
+  }
+  function toast(text, kind) { view.toast = { text: text, kind: kind, until: performance.now() + (kind === 'bad' ? 4500 : 1700) }; }
+
+  // ---------- doing things ----------
+  function liftOff(part, snap, quiet) {
+    var can = E.canLift(part, D, snap.byId, snap.st, function (id) { var p = partById(id); return !!p && isOn(p, snap); });
+    if (!can.ok) {
+      if (!quiet) {
+        toast(can.reason, 'bad');
+        S.bolts.forEach(function (m) {
+          if (m.userData.id !== part.id) return;
+          var b = m.userData.bolt, g = groupOf(snap, b.step, b.group), where = hostOf(b.step, b.group);
+          if (g && where.spec.holds !== false && boltsOf(snap, b.step, g)[b.index].s !== 'out') animate(m, 'deny');
+        });
+      }
+      return false;
+    }
+    api.setOff(part.id, true);
+    return true;
+  }
+  function refit(part, snap) {
+    var need = (part.needsOn || []).map(partById).filter(function (p) { return p && !isOn(p, snap); })[0];
+    if (need) { toast('Fit the ' + lower(need.name) + ' first.', 'bad'); return false; }
+    api.setOff(part.id, false);
+    return true;
+  }
+
   function clickBolt(b, hostId) {
+    var snap = snapshot(), part = partById(hostId), g = groupOf(snap, b.step, b.group), tool = view.tool;
     view.selected = hostId;
     view.group = { step: b.step, group: b.group };
-    var r = api.torque(b.step, b.group, b.index);
-    var mesh = S.bolts.filter(function (m) { var x = m.userData.bolt; return x.step === b.step && x.group === b.group && x.index === b.index; })[0];
-    var snap = snapshot(), g = groupOf(snap, b.step, b.group);
-    if (r.ok) {
-      if (mesh) S.anims.push({ type: 'spin', mesh: mesh, t0: performance.now(), dur: 420, base: mesh.quaternion.clone() });
-      var done = g && E.groupComplete(g, r.counts);
-      var passDone = g && !done && Math.min.apply(null, r.counts) === Math.max.apply(null, r.counts);
-      toast(done ? g.name + ': all torqued.' : passDone ? 'Pass complete. Go round again at the next torque.' : 'Click.', 'ok');
-    } else {
-      if (mesh) S.anims.push({ type: 'deny', mesh: mesh, t0: performance.now(), dur: 520, pos: mesh.position.clone() });
-      toast(r.error, 'bad');
+    if (!g) return refresh();
+    if (!working()) { toast('Switch to Right now to work on the engine.', 'bad'); return refresh(); }
+    var above = (part.under || []).map(partById).filter(function (p) { return p && isOn(p, snap); })[0];
+    if (above) { toast('The ' + lower(above.name) + ' is in the way.', 'bad'); return refresh(); }
+    if (snap.off[hostId] && tool.type !== 'oil') {
+      if (!snap.st.smart) { toast('The ' + lower(part.name) + ' is set aside. Refit it first.', 'bad'); return refresh(); }
+      if (!refit(part, snap)) return refresh();
     }
+    var r = api.act(b.step, b.group, b.index, tool), mesh = boltMesh(b);
+    animate(mesh, r.anim || (r.ok ? 'turn' : 'deny'));
+    var text = r.text, kind = r.kind === 'ok' ? 'ok' : 'bad';
+    if (r.ok && E.groupComplete(g, r.bolts)) text = g.name + ': every one has had its passes.';
+    toast(text, kind);
+    // smart parts: the moment the last fastener is out, the part comes off by itself
+    if (r.ok && r.anim === 'loosen' && snap.st.smart && bolted(part) && !snap.off[hostId]) {
+      if (liftOff(part, snapshot(), true)) toast('The ' + lower(part.name) + ' is free. Lifted off and set aside.', 'ok');
+    }
+    api.refreshTabs();
     refresh();
-  }
-
-  function toast(text, kind) { view.toast = { text: text, kind: kind, until: performance.now() + (kind === 'bad' ? 4200 : 1800) }; }
-
-  function drawSpec(text) {
-    if (text === S.specText) return;
-    S.specText = text;
-    var g = S.specCanvas.getContext('2d');
-    g.clearRect(0, 0, 512, 128);
-    g.fillStyle = 'rgba(20,23,28,0.9)';
-    g.strokeStyle = '#f0a030'; g.lineWidth = 6;
-    g.beginPath(); g.rect(8, 8, 496, 112); g.fill(); g.stroke();
-    g.fillStyle = '#ffffff';
-    g.font = 'bold 54px Segoe UI, sans-serif';
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(text, 256, 68);
-    S.spec.material.map.needsUpdate = true;
-  }
-
-  function hostOf(stepId, groupId) {
-    return D.modelParts.filter(function (p) {
-      return (p.bolts || []).some(function (b) { return b.step === stepId && b.group === groupId; });
-    })[0];
   }
 
   // Select a fastener group and swing the camera round to face its bolts.
   function focusGroup(stepId, groupId) {
-    var part = hostOf(stepId, groupId);
-    if (!part) return;
+    var where = hostOf(stepId, groupId);
+    if (!where) return;
     if (!S) { view.pending = [stepId, groupId]; return; }
+    var part = where.part;
     if (view.scene !== sceneOf(part)) setScene(sceneOf(part));
+    view.mode = 'now';
     view.selected = part.id;
     view.group = { step: stepId, group: groupId };
-    view.last = null;
     delete view.hidden[part.id];
     var c = new THREE.Vector3(), n = new THREE.Vector3(), count = 0, first = null;
     S.bolts.forEach(function (m) {
@@ -318,10 +350,26 @@ window.ShadetreeView = (function () {
     S.controls.update();
   }
 
+  function drawSpec(text) {
+    if (text === S.specText) return;
+    S.specText = text;
+    var g = S.specCanvas.getContext('2d');
+    g.clearRect(0, 0, 512, 128);
+    g.fillStyle = 'rgba(20,23,28,0.9)';
+    g.strokeStyle = '#f0a030'; g.lineWidth = 6;
+    g.beginPath(); g.rect(8, 8, 496, 112); g.fill(); g.stroke();
+    g.fillStyle = '#ffffff';
+    g.font = 'bold 54px Segoe UI, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, 256, 68);
+    S.spec.material.map.needsUpdate = true;
+  }
+
   // ---------- applying view state to the scene ----------
   function paint() {
     if (!S || !api) return;
-    var snap = snapshot();
+    var snap = snapshot(), live = working();
+    S.off = live ? snap.off : {};
     D.modelParts.forEach(function (part) {
       var g = S.groups[part.id];
       g.visible = present(part, snap) && !view.hidden[part.id];
@@ -334,36 +382,43 @@ window.ShadetreeView = (function () {
         m.material.emissive.setHex(part.id === view.selected ? 0x3a2100 : (part.id === view.hover && !view.hoverBolt) ? 0x2a2a2a : 0x000000);
       });
     });
-    // bolts: colour by progress, mark the next one in the tightening order, number the ordered ones
-    var nextOf = {}, orderOf = {}, specTarget = null;
+    var guides = live && snap.level !== 'master', cache = {}, specTarget = null;
     S.bolts.forEach(function (m) {
       var b = m.userData.bolt, key = b.step + '/' + b.group, g = groupOf(snap, b.step, b.group);
       if (!g || b.index >= g.qty) { m.visible = false; if (m.userData.label) m.userData.label.visible = false; return; }
-      var counts = countsOf(snap, b.step, g), passes = E.passesFor(g), pass = Math.min.apply(null, counts);
-      if (!(key in orderOf)) {
-        var order = E.torqueOrder(g);
-        orderOf[key] = order;
-        nextOf[key] = -1;
-        if (order && pass < passes) { for (var i = 0; i < order.length; i++) { if (counts[order[i]] === pass) { nextOf[key] = order[i]; break; } } }
+      if (!cache[key]) {
+        var recs = boltsOf(snap, b.step, g);
+        cache[key] = { recs: recs, order: E.torqueOrder(g), next: E.nextInOrder(g, recs) };
       }
-      var isNext = nextOf[key] === b.index, active = view.group && view.group.step === b.step && view.group.group === b.group;
+      var c = cache[key], rec = c.recs[b.index], flat = false, color;
+      var active = !!view.group && view.group.step === b.step && view.group.group === b.group;
+      if (!live) color = view.mode === 'after' ? COLOR.full : COLOR.found;
+      else if (rec.dmg === 'snapped') { color = COLOR.bad; flat = true; }
+      else if (rec.dmg) color = COLOR.bad;
+      else if (rec.s === 'out') { if (rec.hand) color = COLOR.hand; else { color = COLOR.hole; flat = true; } }
+      else if (rec.s === 'found') color = rec.oil ? COLOR.oiled : COLOR.found;
+      else color = E.boltDone(g, rec) ? COLOR.full : rec.log.length ? COLOR.part : COLOR.fresh;
+      var isNext = guides && active && c.next === b.index;
       m.visible = true;
-      m.material.color.setHex(counts[b.index] >= passes ? COLOR.full : counts[b.index] > 0 ? COLOR.part : m.userData.base);
+      m.material.color.setHex(color);
       m.material.emissive.setHex(isNext ? 0x555555 : view.hoverBolt === b ? 0x333333 : 0x000000);
-      m.userData.pulse = isNext && !!active;
-      var s = isNext ? 1.35 : 1;
-      m.scale.set(s, 1, s);
-      if (active && m.parent.visible && counts[b.index] < passes && (isNext || (!orderOf[key] && !specTarget))) {
-        specTarget = { mesh: m, text: !g.torque || (g.torque.value == null && !g.torque.stages) ? 'needs spec' :
-          g.torque.stages ? g.torque.stages[Math.min(pass, passes - 1)] + ' ' + g.torque.unit + '  \u00b7  pass ' + (Math.min(pass, passes - 1) + 1) + '/' + passes :
-          g.torque.value + ' ' + g.torque.unit };
-      }
-      if (orderOf[key] && !m.userData.label) {
-        m.userData.label = labelSprite(orderOf[key].indexOf(b.index) + 1);
+      m.userData.pulse = isNext;
+      m.userData.flat = flat;
+      m.scale.set(isNext ? 1.35 : 1, flat ? 0.16 : 1, isNext ? 1.35 : 1);
+      if (!S.anims.some(function (a) { return a.mesh === m; })) m.position.copy(flat ? m.userData.seat : m.userData.home);
+      if (c.order && !m.userData.label) {
+        m.userData.label = labelSprite(c.order.indexOf(b.index) + 1);
         m.userData.label.position.copy(m.userData.labelAt);
         m.parent.add(m.userData.label);
       }
-      if (m.userData.label) m.userData.label.visible = !!active && counts[b.index] < passes;
+      if (m.userData.label) m.userData.label.visible = guides && active && rec.s !== 'found' && !E.boltDone(g, rec) && !rec.dmg;
+      // the floating torque figure is the mentor's help: apprentice only
+      if (live && snap.level === 'apprentice' && active && m.parent.visible && rec.s !== 'found' && !rec.dmg && !E.boltDone(g, rec) &&
+          (c.next === b.index || (c.next === -1 && !specTarget))) {
+        var pass = E.passCount(rec), passes = E.passesFor(g);
+        specTarget = { mesh: m, text: !E.hasSpec(g) ? 'needs spec' :
+          E.specFor(g, pass) + ' ' + g.torque.unit + (passes > 1 ? '  ·  pass ' + (Math.min(pass, passes - 1) + 1) + '/' + passes : '') };
+      }
     });
     S.specAt = specTarget ? specTarget.mesh : null;
     S.spec.visible = !!specTarget;
@@ -376,39 +431,43 @@ window.ShadetreeView = (function () {
       var g = S.groups[part.id], t = new THREE.Vector3();
       if (sceneOf(part) === view.scene) {
         t.addScaledVector(g.userData.explode, view.explode);
-        if (view.pulled[part.id]) t.add(g.userData.pull);
+        if (view.pulled[part.id] || S.off[part.id]) t.add(g.userData.pull);
       }
       g.position.lerp(t, 0.18);
     });
-    var now = performance.now(), repaint = false, wrenchOn = false;
+    var now = performance.now(), repaint = false, toolOn = false;
     S.bolts.forEach(function (m) {
-      if (m.userData.pulse) { var p = 1.35 + 0.18 * Math.sin(now / 160); m.scale.set(p, 1, p); }
+      if (m.userData.pulse) { var p = 1.35 + 0.18 * Math.sin(now / 160); m.scale.set(p, m.userData.flat ? 0.16 : 1, p); }
     });
     S.anims = S.anims.filter(function (a) {
       var k = Math.min(1, (now - a.t0) / a.dur), m = a.mesh;
-      if (a.type === 'spin') {
-        var turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -k * 1.1);
+      if (a.type === 'turn' || a.type === 'loosen' || a.type === 'hand') {
+        var turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (a.type === 'loosen' ? 1 : -1) * k * 1.1);
         m.quaternion.copy(a.base).multiply(turn);
-        S.wrench.visible = wrenchOn = true;
-        m.getWorldPosition(S.wrench.position);
-        S.wrench.position.addScaledVector(m.userData.n, 0.3);
-        S.wrench.quaternion.copy(a.base).multiply(turn);
-        if (k >= 1) m.quaternion.copy(a.base);
+        if (a.type !== 'hand') {
+          S.wrench.visible = toolOn = true;
+          S.grip.color.setHex(view.tool.type === 'torque' ? 0xc0392b : 0x2a2d33);
+          m.getWorldPosition(S.wrench.position);
+          S.wrench.position.addScaledVector(m.userData.n, 0.3);
+          S.wrench.quaternion.copy(a.base).multiply(turn);
+        }
+      } else if (a.type === 'oil') {
+        m.material.color.setHex(k < 0.5 ? 0x9fd0ff : COLOR.oiled);
       } else {
-        m.material.color.setHex(0xe5534b);
-        m.position.copy(a.pos);
+        m.material.color.setHex(COLOR.bad);
+        var home = m.userData.flat ? m.userData.seat : m.userData.home;
+        m.position.copy(home);
         m.position.x += Math.sin(k * 40) * 0.22 * (1 - k);
         m.position.z += Math.cos(k * 40) * 0.22 * (1 - k);
-        if (k >= 1) m.position.copy(a.pos);
       }
-      if (k >= 1) repaint = true;
+      if (k >= 1) { m.quaternion.copy(a.base); repaint = true; }
       return k < 1;
     });
-    if (!wrenchOn) S.wrench.visible = false;
+    if (!toolOn) S.wrench.visible = false;
     if (repaint) paint();
     if (S.specAt) {
-      S.specAt.getWorldPosition(S.spec.position);
       // lift the label clear of the bolts, towards the top of the screen whichever way the camera faces
+      S.specAt.getWorldPosition(S.spec.position);
       S.spec.position.addScaledVector(S.specAt.userData.n, 1.5).addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(S.camera.quaternion), 4.6);
     }
     if (host && view.toast && now > view.toast.until) { view.toast = null; showToast(); }
@@ -422,13 +481,13 @@ window.ShadetreeView = (function () {
     var wrap = host.querySelector('.v3d-canvas');
     if (!wrap) return;
     var top = wrap.getBoundingClientRect().top + window.scrollY;
-    var w = Math.max(320, wrap.clientWidth), h = Math.max(460, window.innerHeight - top - 14);
+    var w = Math.max(320, wrap.clientWidth), h = Math.max(520, window.innerHeight - top - 14);
     S.renderer.setSize(w, h);
     S.camera.aspect = w / h;
     S.camera.updateProjectionMatrix();
   }
 
-  // ---------- side panel ----------
+  // ---------- overlays ----------
   function badge(cls, text) { return '<span class="badge ' + esc(cls) + '">' + esc(text || cls) + '</span>'; }
 
   function stepLine(snap, id) {
@@ -446,45 +505,46 @@ window.ShadetreeView = (function () {
       '<span class="g">' + esc(r.title) + '</span></div>';
   }
 
-  function torqueText(g, counts) {
-    if (!g.torque || (g.torque.value == null && !g.torque.stages)) return badge('needs', 'needs spec') + ' Look this up before tightening.';
+  function torqueText(g, bolts) {
+    if (!E.hasSpec(g)) return badge('needs', 'needs spec') + ' Look this up before tightening.';
     if (!g.torque.stages) return '<strong>' + esc(g.torque.value + ' ' + g.torque.unit) + '</strong>';
-    var done = E.groupComplete(g, counts), pass = Math.min(Math.min.apply(null, counts), g.torque.stages.length - 1);
+    var done = E.groupComplete(g, bolts), pass = Math.min(E.currentPass(g, bolts), g.torque.stages.length - 1);
     return g.torque.stages.map(function (t, i) {
       var s = esc(t + ' ' + g.torque.unit);
       return (!done && i === pass) ? '<strong>' + s + '</strong>' : '<span class="sub">' + s + '</span>';
     }).join(' &rarr; ');
   }
 
-  function progressOf(g, counts) {
-    var total = g.qty * E.passesFor(g), n = 0;
-    counts.forEach(function (c) { n += Math.min(c, E.passesFor(g)); });
-    return { n: n, total: total };
+  function groupBadge(g, bolts) {
+    if (bolts.some(function (b) { return b.dmg; })) return badge('failed', 'damaged');
+    if (E.groupComplete(g, bolts)) return badge('done', 'done');
+    if (bolts.every(function (b) { return b.s === 'found'; })) return badge('locked', 'as found');
+    var out = bolts.filter(function (b) { return b.s === 'out'; }).length, pr = E.groupProgress(g, bolts);
+    return pr.n ? badge('in-progress', pr.n + ' / ' + pr.total) : badge('ready', out + ' out');
   }
 
+  // the manual page for the job in hand
   function groupCard(snap) {
     var step = snap.byId[view.group.step], g = groupOf(snap, view.group.step, view.group.group);
     if (!step || !g) return '';
-    var counts = countsOf(snap, step.id, g), pr = progressOf(g, counts), st = snap.status[step.id];
-    var err = api.error(step.id, g.id), ordered = !!E.torqueOrder(g), complete = E.groupComplete(g, counts);
-    var host = hostOf(step.id, g.id), hostHere = host && present(host, snap) && !view.hidden[host.id];
-    var html = '<div class="card v3d-group"><div>' + badge(complete ? 'done' : 'in-progress', complete ? 'torqued' : pr.n + ' of ' + pr.total) + '</div>' +
+    var bolts = boltsOf(snap, step.id, g), st = snap.status[step.id], where = hostOf(step.id, g.id);
+    var sock = g.socket ? E.socketById(g.socket) : null, ordered = !!E.torqueOrder(g);
+    var here = where && isOn(where.part, snap) && !view.hidden[where.part.id];
+    var html = '<div class="card v3d-group"><div>' + groupBadge(g, bolts) + '</div>' +
       '<h2 class="v3d-name">' + esc(g.name) + ' <span class="sub">&times; ' + g.qty + '</span></h2>' +
-      '<div class="sub">' + esc(g.size) + (ordered ? ' &middot; follow the numbers' : ' &middot; any order') + '</div>' +
-      '<div class="tq">' + torqueText(g, counts) + '</div>' +
+      '<div class="sub">' + esc(g.size) + (sock ? ' &middot; ' + esc(sock.label) + ' socket' : '') + (g.handStart ? ' &middot; start by hand' : '') +
+      (ordered ? ' &middot; tighten in order' : ' &middot; any order') + '</div>' +
+      '<div class="tq">' + torqueText(g, bolts) + '</div>' +
       '<div>' + badge(g.confidence, g.confidence + ' confidence') + (g.verified ? badge('done', 'verified') : badge('unverified')) + '</div>' +
-      (g.note ? '<p class="sub">' + esc(g.note) + '</p>' : '') +
-      (err ? '<div class="err">' + esc(err) + '</div>' : '') +
-      (hostHere ? '<p class="sub">Click the pulsing bolt on the engine. If another part is in the way, click it and press Hide or Pull out.</p>' :
-        '<p class="wait">' + esc(host ? host.name : 'This part') + ' is not on the engine in this view. Switch to Finished to see and practise it, or finish the earlier steps.</p>') +
-      '<h3>Step</h3><div class="v3d-row">' + badge(st.status, st.status.replace(/-/g, ' ')) + '<span class="g">' + esc(step.title) + '</span>' +
+      (g.note ? '<p class="sub">' + esc(g.note) + '</p>' : '');
+    if (!working()) html += '<p class="wait">Switch to Right now to work on these.</p>';
+    else if (where && snap.off[where.part.id]) html += '<p class="wait">The ' + esc(lower(where.part.name)) + ' is set aside.' + (snap.st.smart ? ' It refits itself when you start on a bolt.' : ' Refit it first.') + '</p>';
+    else if (!here) html += '<p class="wait">' + esc(where ? where.part.name : 'This part') + ' is not on the engine yet. It turns up when its step opens.</p>';
+    html += '<div class="v3d-row">' + badge(st.status, st.status.replace(/-/g, ' ')) + '<span class="g">' + esc(step.title) + '</span>' +
       '<button type="button" data-v="goto" data-id="' + esc(step.id) + '">Open</button></div>';
-    if (st.missing.length) {
-      html += '<p class="wait">This step is still locked. Finish first: ' + st.missing.map(function (id) { return esc(snap.byId[id].title); }).join('; ') + '</p>';
-    }
     if (!snap.done[step.id]) {
-      var why = st.missing.length ? '' : !st.fastenersOk ? 'More bolts to torque in this step.' : st.failed ? 'A measurement is out of spec.' :
-        !st.checksOk ? 'Tick the step\'s checks in the Plan first.' : '';
+      var why = st.missing.length ? 'Earlier steps are not finished.' : st.failed ? 'A measurement is out of spec.' :
+        !st.checksOk ? 'The step has checks still to pass.' : !st.fastenersOk && !st.canComplete ? 'More bolts to torque in this step.' : '';
       html += '<div class="actions"><button type="button" class="primary" data-v="done" data-id="' + esc(step.id) + '"' + (st.canComplete ? '' : ' disabled') + '>Mark step done</button>' +
         '<span class="why">' + esc(why) + '</span></div>';
     }
@@ -492,43 +552,70 @@ window.ShadetreeView = (function () {
   }
 
   function whereText(part, snap) {
+    if (working() && present(part, snap) && snap.off[part.id]) return 'Set aside, off the engine.';
     if (present(part, snap)) return view.hidden[part.id] ? 'Hidden. Press Show to bring it back.' : 'Fitted in this view.';
     if (view.mode === 'before') return 'Not fitted yet. This is a swap part.';
     if (view.mode === 'after') return 'Removed during the swap.';
-    if (part.removedBy && snap.done[part.removedBy]) return 'Off for now. It comes back when the step that refits it is unlocked.';
-    return 'Not fitted yet. It appears when its step is unlocked, or switch to Finished.';
+    return 'Not here yet. It turns up when its step opens, or switch to Finished.';
   }
 
   function partCard(part, snap) {
     var steps = (part.steps || []).map(function (id) { return stepLine(snap, id); }).join('');
     var rules = (part.rules || []).map(function (id) { return ruleLine(snap, id); }).join('');
-    var fast = (part.bolts || []).map(function (b) {
+    var fast = '', repairs = '';
+    (part.bolts || []).forEach(function (b) {
       var g = groupOf(snap, b.step, b.group);
-      if (!g) return '';
-      var pr = progressOf(g, countsOf(snap, b.step, g));
-      return '<div class="v3d-row">' + badge(pr.n >= pr.total ? 'done' : pr.n ? 'in-progress' : 'ready', pr.n + ' / ' + pr.total) + '<span class="g">' + esc(g.name) +
-        '</span><button type="button" data-v="group" data-id="' + esc(b.step + '/' + b.group) + '">Show</button></div>';
-    }).join('');
+      if (!g) return;
+      var bolts = boltsOf(snap, b.step, g);
+      fast += '<div class="v3d-row">' + groupBadge(g, bolts) + '<span class="g">' + esc(g.name) +
+        '</span><button type="button" data-v="group" data-id="' + esc(b.step + '/' + b.group) + '">Go</button></div>';
+      if (working()) bolts.forEach(function (rec, i) {
+        if (!rec.dmg) return;
+        repairs += '<div class="v3d-row">' + badge('failed', rec.dmg) + '<span class="g">' + esc(g.name) + ', bolt ' + (i + 1) +
+          '</span><button type="button" data-v="repair" data-id="' + esc(b.step + '/' + b.group + '/' + i) + '">Repair</button></div>';
+      });
+    });
+    var move;
+    if (working() && bolted(part) && present(part, snap)) {
+      move = snap.off[part.id] ? '<button type="button" class="primary" data-v="refit">Refit</button>' : '<button type="button" class="primary" data-v="lift">Lift off</button>';
+    } else {
+      move = '<button type="button" class="primary" data-v="pull">' + (view.pulled[part.id] ? 'Put back' : 'Pull out') + '</button>';
+    }
     return '<div class="card"><div>' + badge('info', part.system) + '</div><h2 class="v3d-name">' + esc(part.name) + '</h2>' +
       '<p>' + esc(part.about || '') + '</p><p class="sub">' + esc(whereText(part, snap)) + '</p>' +
-      '<div class="actions"><button type="button" class="primary" data-v="pull">' + (view.pulled[part.id] ? 'Put back' : 'Pull out') + '</button>' +
+      '<div class="actions">' + (part.fixed ? '' : move) +
       '<button type="button" data-v="hide">' + (view.hidden[part.id] ? 'Show' : 'Hide') + '</button>' +
       (part.id === 'v8' ? '<button type="button" data-v="scene" data-id="bench">Open on the bench</button>' : '') +
       '<button type="button" data-v="deselect">Close</button></div>' +
-      (fast ? '<h3>Bolts on this part</h3>' + fast : '') +
+      (repairs ? '<h3>Damage</h3>' + repairs + '<p class="sub">A repair drills out or re-threads the hole and gives you a new bolt. It is counted against you.</p>' : '') +
+      (fast ? '<h3>Fasteners on this part</h3>' + fast : '') +
       (steps ? '<h3>Steps that touch it</h3>' + steps : '') + (rules ? '<h3>What the swap needs here</h3>' + rules : '') + '</div>';
+  }
+
+  function jobsCard(snap) {
+    var jobs = [], ids = D.steps.map(function (s) { return s.id; });
+    D.modelParts.forEach(function (p) {
+      if (sceneOf(p) !== 'bench') return;
+      (p.bolts || []).forEach(function (b) {
+        var g = groupOf(snap, b.step, b.group);
+        if (g) jobs.push({ b: b, g: g, at: ids.indexOf(b.step) });
+      });
+    });
+    jobs.sort(function (x, y) { return x.at - y.at; });
+    var rows = jobs.map(function (j) {
+      var active = view.group && view.group.step === j.b.step && view.group.group === j.b.group;
+      return '<div class="v3d-row' + (active ? ' active' : '') + '">' + groupBadge(j.g, boltsOf(snap, j.b.step, j.g)) +
+        '<span class="g">' + esc(j.g.name) + '</span><button type="button" data-v="group" data-id="' + esc(j.b.step + '/' + j.b.group) + '">Go</button></div>';
+    }).join('');
+    return '<div class="card"><h2 class="v3d-name">Fasteners</h2><p class="sub">Go turns the camera to face them. Then it is you, the tool tray and the bolts.</p>' + rows + '</div>';
   }
 
   function panelHtml(snap) {
     var html = '', part = view.selected ? partById(view.selected) : null;
-    if (view.scene === 'bench') html += jobsCard(snap);
     if (part) html += partCard(part, snap);
+    if (view.scene === 'bench') html += jobsCard(snap);
     if (view.scene === 'vehicle' && !part) {
-      html += '<div class="card"><p><strong>Want to torque bolts?</strong> That happens on the engine.</p><div class="actions"><button type="button" class="primary" data-v="scene" data-id="bench">Go to the engine on the bench</button></div></div>';
-    }
-    if (!part && !view.group) {
-      html += '<div class="card"><p>' + (view.scene === 'bench' ? 'Click a bolt to torque it, or a part to see what it is.' : 'Click a part in the picture or in the list.') +
-        '</p><p class="sub">Drag to orbit, scroll to zoom, right-drag to pan.' + (view.scene === 'bench' ? ' Grey bolts are untouched, amber are part-way, green are done. The enlarged bolt is next in the order.' : '') + '</p></div>';
+      html += '<div class="card"><p><strong>Want to turn wrenches?</strong> That happens on the engine.</p><div class="actions"><button type="button" class="primary" data-v="scene" data-id="bench">Go to the engine on the bench</button></div></div>';
     }
     var systems = [], list = D.modelParts.filter(function (p) { return sceneOf(p) === view.scene && E.matches(p.when, snap.ctx); });
     list.forEach(function (p) { if (systems.indexOf(p.system) === -1) systems.push(p.system); });
@@ -536,32 +623,12 @@ window.ShadetreeView = (function () {
     systems.forEach(function (sys) {
       html += '<h3>' + esc(sys) + '</h3>';
       list.filter(function (p) { return p.system === sys; }).forEach(function (p) {
-        var off = !present(p, snap) || view.hidden[p.id];
-        html += '<button type="button" class="' + (p.id === view.selected ? 'on ' : '') + (off ? 'absent' : '') + '" data-v="select" data-id="' + esc(p.id) + '">' + esc(p.name) +
-          (view.pulled[p.id] ? ' (pulled)' : '') + (view.hidden[p.id] ? ' (hidden)' : '') + '</button>';
+        var away = !present(p, snap) || view.hidden[p.id];
+        html += '<button type="button" class="' + (p.id === view.selected ? 'on ' : '') + (away ? 'absent' : '') + '" data-v="select" data-id="' + esc(p.id) + '">' + esc(p.name) +
+          (working() && snap.off[p.id] ? ' (set aside)' : view.pulled[p.id] ? ' (pulled)' : '') + (view.hidden[p.id] ? ' (hidden)' : '') + '</button>';
       });
     });
     return html + '</div>';
-  }
-
-  function jobsCard(snap) {
-    var jobs = [];
-    D.modelParts.forEach(function (p) {
-      if (sceneOf(p) !== 'bench') return;
-      (p.bolts || []).forEach(function (b) {
-        var g = groupOf(snap, b.step, b.group);
-        if (g) jobs.push({ b: b, g: g, at: D.steps.map(function (s) { return s.id; }).indexOf(b.step) });
-      });
-    });
-    jobs.sort(function (x, y) { return x.at - y.at; });
-    var rows = jobs.map(function (j) {
-      var pr = progressOf(j.g, countsOf(snap, j.b.step, j.g)), done = pr.n >= pr.total;
-      var active = view.group && view.group.step === j.b.step && view.group.group === j.b.group;
-      return '<div class="v3d-row' + (active ? ' active' : '') + '">' + badge(done ? 'done' : pr.n ? 'in-progress' : 'ready', pr.n + ' / ' + pr.total) +
-        '<span class="g">' + esc(j.g.name) + '</span><button type="button"' + (done || active ? '' : ' class="primary"') + ' data-v="group" data-id="' + esc(j.b.step + '/' + j.b.group) + '">' +
-        (done ? 'Show' : pr.n ? 'Continue' : 'Start') + '</button></div>';
-    }).join('');
-    return '<div class="card"><h2 class="v3d-name">Torque jobs</h2><p class="sub">Press Start. The camera turns to face those bolts and numbers them. Then click each bolt on the engine, in order.</p>' + rows + '</div>';
   }
 
   function seg(attr, items, current) {
@@ -570,11 +637,55 @@ window.ShadetreeView = (function () {
     }).join('') + '</div>';
   }
 
-  function toolbarHtml() {
-    return seg('scene', [['vehicle', SCENES.vehicle.label], ['bench', SCENES.bench.label]], view.scene) + seg('mode', MODES, view.mode) +
-      (view.scene === 'vehicle' ? '<label><input type="checkbox" data-v="ghost"' + (view.seeThrough ? ' checked' : '') + '> See-through body</label>' : '') +
-      '<label>Explode <input type="range" min="0" max="1" step="0.01" value="' + view.explode + '" data-v="explode"></label>' +
+  function toolbarHtml(snap) {
+    var html = seg('scene', [['vehicle', SCENES.vehicle.label], ['bench', SCENES.bench.label]], view.scene) + seg('mode', MODES, view.mode);
+    if (view.scene === 'vehicle') html += '<label><input type="checkbox" data-v="ghost"' + (view.seeThrough ? ' checked' : '') + '> See-through body</label>';
+    html += '<label>Explode <input type="range" min="0" max="1" step="0.01" value="' + view.explode + '" data-v="explode"></label>' +
       '<button type="button" data-v="reset">Reset view</button>';
+    if (view.scene === 'bench') {
+      html += '<label>Mentor <select data-v="level">' + LEVELS.map(function (l) {
+        return '<option value="' + l[0] + '"' + (snap.level === l[0] ? ' selected' : '') + '>' + esc(l[1]) + '</option>';
+      }).join('') + '</select></label>' +
+        '<label title="Parts lift off by themselves when their last fastener is out, and refit themselves when you start bolting them down."><input type="checkbox" data-v="smart"' + (snap.st.smart ? ' checked' : '') + '> Smart parts</label>' +
+        '<button type="button" class="primary" data-v="fire">Fire it up</button>';
+    }
+    return html;
+  }
+
+  // the tool tray along the bottom of the scene
+  function trayHtml() {
+    if (!working()) return '';
+    var t = view.tool, html = seg('tool', TOOLS, t.type);
+    if (t.type === 'ratchet' || t.type === 'torque') {
+      html += seg('socket', E.SOCKETS.map(function (s) { return [s.id, s.label]; }), t.socket);
+    }
+    if (t.type === 'torque') {
+      html += '<label>Set to <input type="number" min="0" step="1" value="' + esc(t.setting) + '" data-v="setting" aria-label="Torque wrench setting"></label>' +
+        seg('unit', [['in-lb', 'in-lb'], ['lb-ft', 'lb-ft']], t.unit);
+    }
+    var hint = { hand: 'Click a loose bolt to start its threads by hand.', ratchet: 'Click a tight bolt to take it out, or a loose one to run it in snug.',
+      torque: 'Click a bolt to pull it to the setting.', oil: 'Click a bolt to soak it before you try to move it.' }[t.type];
+    return html + '<span class="hint">' + hint + '</span>';
+  }
+
+  function reportHtml(snap) {
+    var r = view.report;
+    if (!r) return '';
+    var html = '<div class="card v3d-report">', hide = snap.level === 'master' && !view.showCauses;
+    if (r.symptoms.length) {
+      html += '<h2 class="v3d-name">' + (r.blockers.length ? 'If you ran it with the work done so far' : 'It runs, but&hellip;') + '</h2>' + r.symptoms.map(function (s) {
+        return '<div class="v3d-row"><span class="g">' + esc(s.text) + (hide ? '' : '<br><span class="sub">' + esc(s.where) + ': ' + esc(s.causes.join(', ')) + '</span>') + '</span></div>';
+      }).join('');
+      if (hide) html += '<p class="sub">Work out the causes yourself, or ask.</p><div class="actions"><button type="button" data-v="causes">Tell me why</button></div>';
+    } else if (r.blockers.length) {
+      html += '<h2 class="v3d-name">Nothing wrong so far</h2><p>Everything you have bolted down would hold.</p>';
+    } else {
+      html += '<h2 class="v3d-name">Clean build</h2><p>It fires, settles to a smooth idle and stays dry underneath.</p>';
+    }
+    if (r.blockers.length) {
+      html += '<h3>Still to do before it can really run</h3>' + r.blockers.map(function (x) { return '<div class="v3d-row"><span class="g">' + esc(x) + '</span></div>'; }).join('');
+    }
+    return html + '<div class="actions"><button type="button" class="primary" data-v="closereport">Back to the bench</button></div></div>';
   }
 
   function showToast() {
@@ -587,24 +698,36 @@ window.ShadetreeView = (function () {
   function refresh() {
     if (!host) return;
     var snap = snapshot();
-    host.querySelector('.v3d-tools').innerHTML = toolbarHtml();
+    host.querySelector('.v3d-tools').innerHTML = toolbarHtml(snap);
     host.querySelector('.v3d-panel').innerHTML = panelHtml(snap);
     host.querySelector('.v3d-job').innerHTML = view.group ? groupCard(snap) : '';
+    host.querySelector('.v3d-tray').innerHTML = trayHtml();
+    host.querySelector('.v3d-reportwrap').innerHTML = reportHtml(snap);
     showToast();
     paint();
   }
 
   function onClick(e) {
     var el = e.target.closest('[data-v]');
-    if (!el || el.tagName === 'INPUT') return;
-    var act = el.getAttribute('data-v'), id = el.getAttribute('data-id');
+    if (!el || el.tagName === 'INPUT' || el.tagName === 'SELECT') return;
+    var act = el.getAttribute('data-v'), id = el.getAttribute('data-id'), snap = snapshot();
+    var part = view.selected ? partById(view.selected) : null;
     if (act === 'mode') view.mode = id;
     else if (act === 'scene') setScene(id);
     else if (act === 'select') { view.selected = id; view.group = null; }
     else if (act === 'deselect') { view.selected = null; view.group = null; }
     else if (act === 'group') { var a = id.split('/'); focusGroup(a[0], a[1]); }
-    else if (act === 'pull' && view.selected) view.pulled[view.selected] = !view.pulled[view.selected];
-    else if (act === 'hide' && view.selected) view.hidden[view.selected] = !view.hidden[view.selected];
+    else if (act === 'pull' && part) view.pulled[part.id] = !view.pulled[part.id];
+    else if (act === 'hide' && part) view.hidden[part.id] = !view.hidden[part.id];
+    else if (act === 'lift' && part) { if (liftOff(part, snap, false)) toast('The ' + lower(part.name) + ' is off and set aside.', 'ok'); api.refreshTabs(); }
+    else if (act === 'refit' && part) { if (refit(part, snap)) toast('The ' + lower(part.name) + ' is back in place. Bolt it down.', 'ok'); }
+    else if (act === 'repair') { var r = id.split('/'); api.repair(r[0], r[1], Number(r[2])); toast('Repaired. New bolt ready to go in.', 'ok'); api.refreshTabs(); }
+    else if (act === 'tool') view.tool.type = id;
+    else if (act === 'socket') view.tool.socket = id;
+    else if (act === 'unit') view.tool.unit = id;
+    else if (act === 'fire') { view.report = E.testRun(snap.ctx, D, snap.st); view.showCauses = false; api.set('tested', true); api.refreshTabs(); }
+    else if (act === 'causes') view.showCauses = true;
+    else if (act === 'closereport') view.report = null;
     else if (act === 'reset') { view.pulled = {}; view.hidden = {}; view.explode = 0; delete view.cams[view.scene]; applyCamera(); }
     else if (act === 'goto') { api.gotoStep(id); return; }
     else if (act === 'done') { api.setDone(id, true); return; }
@@ -615,6 +738,9 @@ window.ShadetreeView = (function () {
     var act = e.target.getAttribute('data-v');
     if (act === 'explode') view.explode = Number(e.target.value);
     else if (act === 'ghost') { view.seeThrough = e.target.checked; paint(); }
+    else if (act === 'setting') view.tool.setting = e.target.value === '' ? 0 : Number(e.target.value);
+    else if (act === 'smart') api.set('smart', e.target.checked);
+    else if (act === 'level') { api.set('level', e.target.value); api.refreshTabs(); refresh(); }
   }
 
   function mount(el, appApi) {
@@ -629,7 +755,7 @@ window.ShadetreeView = (function () {
       return;
     }
     el.innerHTML = '<div class="v3d"><div class="v3d-canvas"></div><div class="v3d-left"><div class="v3d-tools"></div><div class="v3d-job"></div></div>' +
-      '<div class="v3d-panel"></div><div class="v3d-toast" role="status"></div>' +
+      '<div class="v3d-panel"></div><div class="v3d-tray"></div><div class="v3d-toast" role="status"></div><div class="v3d-reportwrap"></div>' +
       '<div class="v3d-note">Schematic only: shapes and positions are approximate. Drag to orbit, scroll to zoom, right-drag to pan.</div></div>';
     el.querySelector('.v3d-canvas').appendChild(S.renderer.domElement);
     el.onclick = onClick;
@@ -642,6 +768,7 @@ window.ShadetreeView = (function () {
 
   function unmount() { running = false; host = null; }
 
-  return { mount: mount, unmount: unmount, view: view, openGroup: focusGroup, hasBolts: function (s, g) { return !!hostOf(s, g); }, _scene: function () { return S; }, setScene: function (n) { setScene(n); refresh(); },
-    torqueBolt: function (step, group, index, hostId) { clickBolt({ step: step, group: group, index: index }, hostId); } };
+  return { mount: mount, unmount: unmount, view: view, _scene: function () { return S; },
+    setScene: function (n) { setScene(n); refresh(); }, openGroup: focusGroup,
+    hasBolts: function (s, g) { return !!hostOf(s, g); } };
 })();

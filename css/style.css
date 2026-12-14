@@ -131,3 +131,15 @@ main.wide { max-width: none; padding: 0 12px 12px; }
 .v3d-group { border-color: var(--accent); }
 .v3d-group .tq { font-size: 20px; margin: 6px 0; }
 svg.bolts g.ro { cursor: default; }
+/* tool tray and test-run report, floating in the scene */
+.v3d-tray { position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%); display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; justify-content: center;
+  background: rgba(29, 34, 41, .95); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; max-width: calc(100% - 380px); }
+.v3d-tray:empty { display: none; }
+.v3d-tray label { display: flex; gap: 6px; align-items: center; }
+.v3d-tray input[type=number] { width: 80px; font-size: 18px; font-weight: 600; }
+.v3d-tray .hint { flex-basis: 100%; text-align: center; color: var(--dim); font-size: 13px; }
+.v3d-tools select { background: var(--bg); color: var(--text); }
+.v3d-toast { bottom: 150px; }
+.v3d-reportwrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(560px, calc(100% - 40px)); }
+.v3d-report { border: 2px solid var(--accent); background: rgba(24, 28, 34, .98); box-shadow: 0 10px 40px rgba(0, 0, 0, .6); }
+@media (max-width: 1000px) { .v3d-tray { position: static; transform: none; max-width: none; margin-top: 10px; } }

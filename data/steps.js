@@ -283,6 +283,24 @@
       checks: [confirm('passed', 'Passed')] }
   ];
 
+  // Socket for each fastener, and which ones must be started by hand. Drafted from memory: LOW confidence, verify on the engine.
+  var SOCKET = { drain: '13', valley: '10', knock: '22', oilpsi: '27', intake: '8', pan: '10', 'pan-rear': '10', pump: '10', plugs: 'plug',
+    'exh-l': '13', 'exh-r': '13', flex: '15', fly: '15', pp: '13', plates: '15' };
+  var HAND_START = { plugs: true, knock: true, oilpsi: true, drain: true };
+  // Things that must physically happen on the 3D engine before a step can be ticked off.
+  var MUST_COME_OFF = { b2: [['e-exh-l', 'Driver-side manifold lifted off the engine'], ['e-exh-r', 'Passenger-side manifold lifted off the engine']],
+    b3: [['e-intake', 'Intake manifold lifted off the engine']] };
+  steps.forEach(function (s) {
+    (s.fasteners || []).forEach(function (f) {
+      if (SOCKET[f.id]) f.socket = SOCKET[f.id];
+      if (HAND_START[f.id]) f.handStart = true;
+    });
+    (MUST_COME_OFF[s.id] || []).forEach(function (m) {
+      s.checks = s.checks || [];
+      s.checks.unshift({ id: 'off-' + m[0], type: 'off', part: m[0], label: m[1] });
+    });
+  });
+
   var data = { phases: phases, steps: steps };
   root.SwapData = root.SwapData || {};
   Object.assign(root.SwapData, data);

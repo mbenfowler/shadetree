@@ -95,6 +95,39 @@
       bolts: [{ step: 'b11m', group: 'pp', place: [{ c: [24.1, 27, 0], r: 5, n: [-1, 0, 0], count: 6 }] }] }
   ];
 
+  // How each fastener group behaves on the bench.
+  //   asFound  already tight on the donor engine, so it has to be undone first
+  //   seized   bolt indexes that will snap if loosened without penetrating oil
+  //   holds    false if the fastener does not hold its part on
+  //   leak     what you notice on a test run if this joint was done badly
+  var GROUPS = {
+    'b9/plugs': { asFound: true, holds: false, leak: 'Misfire and a chuffing sound from one cylinder: a spark plug is not sealing.' },
+    'b4/oilpsi': { asFound: true, holds: false, leak: 'Oil weeping down the back of the block from the pressure sensor.' },
+    'b5/intake': { asFound: true, leak: 'Rough, hunting idle and a hiss: the intake is sucking air past its gaskets.' },
+    'b4/valley': { asFound: true, leak: 'Oil seeping out of the valley and pooling under the intake.' },
+    'b4/knock': { asFound: true, leak: 'Knock sensor fault code and the timing pulled back: the sensor is not seated right.' },
+    'b10/exh-l': { asFound: true, seized: [0, 5], leak: 'Sharp ticking from the driver side that fades as it warms: exhaust leaking at the manifold.' },
+    'b10/exh-r': { asFound: true, seized: [5], leak: 'Sharp ticking from the passenger side that fades as it warms: exhaust leaking at the manifold.' },
+    'b7/pan': { asFound: true, leak: 'Oil dripping from the pan rail.' },
+    'b7/pan-rear': { asFound: true, leak: 'Oil dripping from the back of the pan.' },
+    'b1/drain': { asFound: true, holds: false, leak: 'A steady drip from the drain plug, and an oil level that keeps falling.' },
+    'b8/pump': { asFound: true, leak: 'Coolant running down the front of the block from the water pump.' },
+    'b12/plates': { leak: 'A clunk when the throttle is blipped: a mount plate is moving on the block.' },
+    'b11/flex': { leak: 'A knock from the back of the engine that follows engine speed: the flexplate is loose on the crank.' },
+    'b11m/fly': { leak: 'A heavy vibration through the whole engine: the flywheel is loose on the crank.' },
+    'b11m/pp': { leak: 'Clutch judder: the pressure plate is not clamped evenly.' }
+  };
+  // What is stacked on what.
+  var STACK = { 'e-valley': { under: ['e-intake'] }, 'e-fly': { under: ['e-pp'] }, 'e-intake': { needsOn: ['e-valley'] }, 'e-pp': { needsOn: ['e-fly'] }, 'e-block': { fixed: true } };
+  // Where a part goes when it is lifted off: well clear of the engine and off the main sight lines, so it never hides the work.
+  var ASIDE = { 'e-intake': [-34, -4, -40], 'e-valley': [-36, -14, 40], 'e-exh-l': [-42, -8, -30], 'e-exh-r': [-42, -8, 30], 'e-pan': [40, 2, 38],
+    'e-pump': [38, -12, -38], 'e-acc': [36, -8, 40], 'e-plates': [0, -14, 44], 'e-flex': [-12, -14, 42], 'e-fly': [-12, -14, 42], 'e-pp': [-16, -14, -42] };
+  parts.forEach(function (p) {
+    if (ASIDE[p.id]) p.pull = ASIDE[p.id];
+    Object.assign(p, STACK[p.id] || {});
+    (p.bolts || []).forEach(function (b) { Object.assign(b, GROUPS[b.step + '/' + b.group] || {}); });
+  });
+
   parts.forEach(function (p) { p.scene = 'bench'; });
   root.SwapData = root.SwapData || {};
   root.SwapData.modelParts = (root.SwapData.modelParts || []);

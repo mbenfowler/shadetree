@@ -2,16 +2,24 @@
 (function () {
   'use strict';
   var E = window.Shadetree, D = window.SwapData;
-  var KEY = 'shadetree.v1';
+  var KEY = 'shadetree.v2';
   var TABS = [['garage', 'Garage'], ['vehicle', 'Vehicle'], ['compat', 'Compatibility'], ['plan', 'Plan'], ['parts', 'Parts'],
     ['wear', 'Reuse or replace'], ['issues', 'Issues'], ['data', 'Data check']];
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
-  function fresh() { return { profile: clone(D.defaultProfile), done: {}, fasteners: {}, checks: {}, bom: {}, wear: {} }; }
+  // level: how much the mentor helps. apprentice = stops mistakes, journeyman = reports them when a step is ticked off, master = silent until a test run.
+  function fresh() {
+    return { profile: clone(D.defaultProfile), done: {}, bolts: {}, checks: {}, bom: {}, wear: {},
+      phys: { off: {}, wasOff: {} }, level: 'journeyman', smart: true, repairs: 0, tested: false };
+  }
   function load() {
     try {
       var s = JSON.parse(localStorage.getItem(KEY));
-      if (s && s.profile && s.profile.vehicle && s.profile.donor && s.profile.build) return Object.assign(fresh(), s);
+      if (s && s.profile && s.profile.vehicle && s.profile.donor && s.profile.build) {
+        s = Object.assign(fresh(), s);
+        s.phys = Object.assign({ off: {}, wasOff: {} }, s.phys);
+        return s;
+      }
     } catch (e) { /* fall through to a fresh project */ }
     return fresh();
   }
@@ -106,11 +114,11 @@
   }
 
   // ---------- plan ----------
-  function torqueText(g, counts) {
-    if (!g.torque || (g.torque.value == null && !g.torque.stages)) return badge('needs', 'needs spec') + ' Look this up before tightening.';
+  function torqueText(g, bolts) {
+    if (!E.hasSpec(g)) return badge('needs', 'needs spec') + ' Look this up before tightening.';
     if (g.torque.stages) {
-      var pass = Math.min(Math.min.apply(null, counts), g.torque.stages.length - 1);
-      var done = E.groupComplete(g, counts);
+      var pass = Math.min(E.currentPass(g, bolts), g.torque.stages.length - 1);
+      var done = E.groupComplete(g, bolts);
       return g.torque.stages.map(function (t, i) {
         var s = t + ' ' + g.torque.unit;
         return (!done && i === pass) ? '<strong>' + esc(s) + '</strong>' : '<span class="sub">' + esc(s) + '</span>';
@@ -119,7 +127,8 @@
     return '<strong>' + esc(g.torque.value + ' ' + g.torque.unit) + '</strong>';
   }
 
-  function boltSvg(step, g, counts, readOnly) {
+  function boltSvg(step, g, bolts, readOnly) {
+    var counts = bolts.map(E.passCount);
     var n = g.qty, p = g.pattern || {}, R = 15, pts = [], w, h, i;
     if (p.layout === 'circle') {
       var rad = Math.max(42, n * 9);
@@ -133,8 +142,7 @@
       w = cols * 44 + 24; h = rows * 44 + 24;
       for (i = 0; i < n; i++) pts.push([34 + (i % cols) * 44, 34 + Math.floor(i / cols) * 44]);
     }
-    var order = E.torqueOrder(g), passes = E.passesFor(g), pass = Math.min.apply(null, counts), next = -1;
-    if (order && pass < passes) { for (i = 0; i < order.length; i++) { if (counts[order[i]] === pass) { next = order[i]; break; } } }
+    var order = E.torqueOrder(g), passes = E.passesFor(g), next = E.nextInOrder(g, bolts);
     var out = '<svg class="bolts" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" role="group" aria-label="' + esc(g.name) + '">';
     pts.forEach(function (pt, b) {
       var cls = counts[b] >= passes ? 'full' : (counts[b] > 0 ? 'part' : '');
@@ -149,25 +157,32 @@
   }
 
   function renderFastener(step, g) {
-    var counts = ((state.fasteners[step.id] || {})[g.id]);
-    if (!counts || counts.length !== g.qty) counts = E.emptyCounts(g);
+    var where = E.boltHost(D, step.id, g.id);
+    var counts = E.boltsFor(state, step.id, g, !!(where && where.spec.asFound));
+    var sock = g.socket ? E.socketById(g.socket) : null;
     var err = ui.errors[step.id + '/' + g.id];
     var order = E.torqueOrder(g);
     var on3d = !!(window.ShadetreeView && window.ShadetreeView.hasBolts(step.id, g.id));
     return '<div class="fast">' + boltSvg(step, g, counts, on3d) + '<div class="spec">' +
       '<div class="n">' + esc(g.name) + ' <span class="sub">&times; ' + g.qty + '</span></div>' +
-      '<div class="d">' + esc(g.size) + (order ? ' &middot; tighten in the numbered order' : ' &middot; any order') + '</div>' +
+      '<div class="d">' + esc(g.size) + (sock ? ' &middot; ' + esc(sock.label) + ' socket' : '') + (order ? ' &middot; tighten in the numbered order' : ' &middot; any order') +
+      (g.handStart ? ' &middot; start by hand' : '') + '</div>' +
       '<div class="tq">' + torqueText(g, counts) + '</div>' +
       '<div>' + badge(g.confidence, g.confidence + ' confidence') + (g.verified ? badge('done', 'verified') : badge('unverified')) + '</div>' +
       (g.note ? '<div class="d">' + esc(g.note) + '</div>' : '') +
       (err ? '<div class="err">' + esc(err) + '</div>' : '') +
-      (on3d ? '<div class="d">This diagram shows progress only.</div><div class="actions"><button type="button" class="primary" data-act="model" data-step="' + esc(step.id) + '" data-group="' + esc(g.id) + '">Torque these on the 3D engine</button></div>' :
+      (on3d ? '<div class="d">This diagram is your reference. The work happens on the engine.</div><div class="actions"><button type="button" class="primary" data-act="model" data-step="' + esc(step.id) + '" data-group="' + esc(g.id) + '">Go to these on the 3D engine</button></div>' :
         '<div class="d">Not on the 3D model yet. Click each bolt here as you torque it.</div>') +
       '</div></div>';
   }
 
   function renderCheck(step, c) {
     var v = (state.checks[step.id] || {})[c.id];
+    if (c.type === 'off') {
+      var was = !!state.phys.wasOff[c.part];
+      return '<div class="chk"><span class="res ' + (was ? 'pass' : '') + '">' + (was ? '\u2713' : '\u25cb') + '</span> ' + esc(c.label) +
+        (was ? '' : ' <span class="range">Do this on the 3D engine. It ticks itself.</span>') + '</div>';
+    }
     if (c.type === 'confirm') {
       return '<div class="chk"><label><input type="checkbox" data-check="' + esc(step.id) + '/' + esc(c.id) + '"' + (v === true ? ' checked' : '') + '> ' + esc(c.label) + '</label></div>';
     }
@@ -196,7 +211,7 @@
     if (state.done[step.id]) {
       html += '<button type="button" data-act="undo" data-step="' + esc(step.id) + '">Mark not done</button>';
     } else {
-      var why = st.missing.length ? 'Earlier steps are not finished.' : !st.fastenersOk ? 'Some bolts are not torqued.' :
+      var why = st.missing.length ? 'Earlier steps are not finished.' : (!st.fastenersOk && !st.canComplete) ? 'Some bolts are not torqued.' :
         st.failed ? 'A measurement is out of spec.' : !st.checksOk ? 'Some checks are not ticked or measured.' : '';
       html += '<button type="button" class="primary" data-act="complete" data-step="' + esc(step.id) + '"' + (st.canComplete ? '' : ' disabled') + '>Mark step done</button>' +
         '<span class="why">' + esc(why) + '</span>';
@@ -295,16 +310,20 @@
   // ---------- frame ----------
   var RENDER = { vehicle: function () { return '<div id="v3d"></div>'; }, garage: renderGarage, compat: renderCompat, plan: renderPlan, parts: renderParts, wear: renderWear, issues: renderIssues, data: renderData };
 
-  function render() {
-    var c = ctx(), p = state.profile;
-    var issues = E.projectIssues(c, D, state);
+  function renderTabs() {
+    var issues = E.projectIssues(ctx(), D, state);
     var errors = issues.filter(function (i) { return i.level === 'error'; }).length;
-    document.getElementById('subtitle').textContent = p.vehicle.year + ' ' + p.vehicle.model + ' ← ' + p.donor.year + ' 5.3L V8, ' +
-      (c.calc.transType === 'auto' ? 'automatic' : 'manual');
     document.getElementById('tabs').innerHTML = TABS.map(function (t) {
       var extra = (t[0] === 'issues' && issues.length) ? '<span class="count' + (errors ? '' : ' warn') + '">' + issues.length + '</span>' : '';
       return '<button type="button" data-tab="' + t[0] + '" class="' + (ui.tab === t[0] ? 'on' : '') + '">' + t[1] + extra + '</button>';
     }).join('');
+  }
+
+  function render() {
+    var c = ctx(), p = state.profile;
+    document.getElementById('subtitle').textContent = p.vehicle.year + ' ' + p.vehicle.model + ' ← ' + p.donor.year + ' 5.3L V8, ' +
+      (c.calc.transType === 'auto' ? 'automatic' : 'manual');
+    renderTabs();
     var app = document.getElementById('app');
     app.innerHTML = RENDER[ui.tab]();
     app.className = ui.tab === 'vehicle' ? 'wide' : '';
@@ -319,15 +338,44 @@
     var step = E.activeSteps(ctx(), D.steps).filter(function (s) { return s.id === sid; })[0];
     var g = step && step.fasteners.filter(function (f) { return f.id === gid; })[0];
     if (!g) return { ok: false, error: 'That fastener is not part of this build.' };
-    state.fasteners[sid] = state.fasteners[sid] || {};
-    var r = E.applyTorque(g, state.fasteners[sid][gid], bolt);
-    state.fasteners[sid][gid] = r.counts;
+    state.bolts[sid] = state.bolts[sid] || {};
+    var r = E.applyTorque(g, state.bolts[sid][gid], bolt);
+    state.bolts[sid][gid] = r.bolts;
     ui.errors[sid + '/' + gid] = r.error;
     return r;
   }
 
+  // One action with a chosen tool on one bolt of the 3D engine. Mistakes are allowed unless the mentor is set to stop them.
+  function doAct(sid, gid, bolt, tool) {
+    var step = E.activeSteps(ctx(), D.steps).filter(function (s) { return s.id === sid; })[0];
+    var g = step && step.fasteners.filter(function (f) { return f.id === gid; })[0];
+    if (!g) return { ok: false, kind: 'bad', text: 'That fastener is not part of this build.' };
+    var where = E.boltHost(D, sid, gid), spec = where ? where.spec : {};
+    state.bolts[sid] = state.bolts[sid] || {};
+    var r = E.actOnBolt(g, E.boltsFor(state, sid, g, !!spec.asFound), bolt, tool, { strict: state.level === 'apprentice', seized: spec.seized });
+    state.bolts[sid][gid] = r.bolts;
+    ui.errors[sid + '/' + gid] = null;
+    state.tested = false;
+    save();
+    return r;
+  }
+
   var viewApi = {
-    torque: function (sid, gid, bolt) { var r = doTorque(sid, gid, bolt); save(); return r; },
+    act: doAct,
+    repair: function (sid, gid, bolt) {
+      var rec = (state.bolts[sid] || {})[gid];
+      if (!rec) return;
+      state.bolts[sid][gid] = E.repairBolt(rec, bolt);
+      state.repairs = (state.repairs || 0) + 1;
+      save();
+    },
+    setOff: function (partId, off) {
+      if (off) { state.phys.off[partId] = true; state.phys.wasOff[partId] = true; } else delete state.phys.off[partId];
+      state.tested = false;
+      save();
+    },
+    set: function (key, value) { state[key] = value; save(); },
+    refreshTabs: function () { renderTabs(); },
     error: function (sid, gid) { return ui.errors[sid + '/' + gid] || null; },
     setDone: function (sid, on) { if (on) state.done[sid] = true; else delete state.done[sid]; save(); render(); },
     state: function () { return state; },

@@ -155,36 +155,238 @@
     return null;
   }
 
-  function emptyCounts(group) {
+  // ---------- bolts ----------
+  // Each bolt is { s, log, k, oil, hand, dmg }
+  //   s    'found' (tight, as it came on the donor), 'out' (removed), 'in' (fitted)
+  //   log  torque applied on each pass, in the group's units
+  //   k    click counter for each pass, so tightening order can be checked afterwards
+  //   oil  soaked with penetrating oil      hand  started by hand
+  //   dmg  null | 'rounded' | 'snapped' | 'stripped' | 'crossed'
+  var SOCKETS = [
+    { id: '8', mm: 8, label: '8 mm' }, { id: '10', mm: 10, label: '10 mm' }, { id: '13', mm: 13, label: '13 mm' },
+    { id: '15', mm: 15, label: '15 mm' }, { id: 'plug', mm: 16, label: '5/8" plug' }, { id: '18', mm: 18, label: '18 mm' },
+    { id: '22', mm: 22, label: '22 mm deep' }, { id: '27', mm: 27, label: '27 mm sensor' }
+  ];
+  function socketById(id) { return SOCKETS.filter(function (s) { return s.id === id; })[0] || null; }
+  function convert(value, from, to) { return from === to ? value : from === 'lb-ft' ? value * 12 : value / 12; }
+
+  function newBolts(group, asFound) {
     var a = [];
-    for (var i = 0; i < group.qty; i++) a.push(0);
+    for (var i = 0; i < group.qty; i++) a.push({ s: asFound ? 'found' : 'out', log: [], k: [], oil: false, hand: false, dmg: null });
     return a;
   }
+  function validBolts(group, bolts) { return !!bolts && bolts.length === group.qty; }
+  function copyBolts(bolts) { return bolts.map(function (b) { return { s: b.s, log: b.log.slice(), k: b.k.slice(), oil: b.oil, hand: b.hand, dmg: b.dmg }; }); }
 
-  // Try to torque one bolt. Returns { ok, counts, error }.
-  function applyTorque(group, counts, bolt) {
-    counts = (counts && counts.length === group.qty) ? counts.slice() : emptyCounts(group);
-    var passes = passesFor(group);
-    var pass = Math.min.apply(null, counts);
-    if (pass >= passes) return { ok: false, counts: counts, error: 'All passes are already complete on this group.' };
-    if (counts[bolt] > pass) {
-      return { ok: false, counts: counts, error: 'That bolt already has pass ' + (pass + 1) + '. Finish this pass on the others before going around again.' };
+  function hasSpec(group) { return !!group.torque && (group.torque.value != null || !!group.torque.stages); }
+  function specFor(group, pass) {
+    if (!hasSpec(group)) return null;
+    if (group.torque.stages) return group.torque.stages[Math.min(pass, group.torque.stages.length - 1)];
+    return group.torque.value;
+  }
+  function finalSpec(group) { return specFor(group, passesFor(group) - 1); }
+  function passCount(b) { return b.s === 'in' ? b.log.length : 0; }
+  function boltDone(group, b) { return b.s === 'in' && !b.dmg && b.log.length >= passesFor(group); }
+  function groupComplete(group, bolts) { return validBolts(group, bolts) && bolts.every(function (b) { return boltDone(group, b); }); }
+  function currentPass(group, bolts) {
+    var live = bolts.filter(function (b) { return b.dmg !== 'snapped'; });
+    if (!live.length) return passesFor(group);
+    return Math.min.apply(null, live.map(passCount));
+  }
+  function nextInOrder(group, bolts) {
+    var order = torqueOrder(group), pass = currentPass(group, bolts);
+    if (!order || pass >= passesFor(group)) return -1;
+    for (var i = 0; i < order.length; i++) {
+      var b = bolts[order[i]];
+      if (b.dmg !== 'snapped' && passCount(b) === pass) return order[i];
     }
-    var order = torqueOrder(group);
-    if (order) {
-      var next = -1;
-      for (var i = 0; i < order.length; i++) { if (counts[order[i]] === pass) { next = order[i]; break; } }
-      if (bolt !== next) {
-        return { ok: false, counts: counts, error: 'Out of sequence. Next is position ' + (order.indexOf(next) + 1) + ' in the tightening order.' };
-      }
-    }
-    counts[bolt] += 1;
-    return { ok: true, counts: counts, error: null };
+    return -1;
+  }
+  function groupProgress(group, bolts) {
+    var passes = passesFor(group), n = 0;
+    bolts.forEach(function (b) { n += Math.min(passCount(b), passes); });
+    return { n: n, total: group.qty * passes };
   }
 
-  function groupComplete(group, counts) {
-    if (!counts || counts.length !== group.qty) return false;
-    return Math.min.apply(null, counts) >= passesFor(group);
+  // One action on one bolt.
+  //   tool  { type: 'hand' | 'ratchet' | 'torque' | 'oil', socket: id, setting: number, unit: 'lb-ft' | 'in-lb' }
+  //   opts  { strict: the mentor stops mistakes before they happen, seized: [bolt indexes that will not move dry] }
+  // Returns { ok, bolts, kind, text, anim }.  kind: ok | bad (nothing happened) | damage
+  function actOnBolt(group, bolts, i, tool, opts) {
+    opts = opts || {};
+    bolts = copyBolts(bolts);
+    var b = bolts[i], strict = !!opts.strict;
+    function res(ok, kind, text, anim) { return { ok: ok, bolts: bolts, kind: kind, text: text, anim: anim || (ok ? null : 'deny') }; }
+    function refuse(text) { return res(false, 'bad', text); }
+
+    if (b.dmg === 'snapped') return refuse('This bolt has snapped off in the hole. It needs a repair before anything else.');
+    if (tool.type === 'oil') {
+      b.oil = true;
+      return res(true, 'ok', 'Soaked.', 'oil');
+    }
+    if (tool.type === 'hand') {
+      if (b.s !== 'out') return refuse('Too tight to turn by hand.');
+      if (b.dmg) return refuse('The threads are damaged. It needs a repair.');
+      b.hand = true;
+      return res(true, 'ok', 'Started by hand. It turns freely.', 'hand');
+    }
+
+    // ratchet and torque wrench need a socket that fits
+    if (group.socket) {
+      var want = socketById(group.socket), got = socketById(tool.socket);
+      if (!got) return refuse('Pick a socket first.');
+      if (got.mm !== want.mm) {
+        if (got.mm < want.mm || got.mm - want.mm > 3) return refuse('That socket does not fit.');
+        if (strict) return refuse('That socket is loose on the head and would round it. This one takes ' + want.label + '.');
+        b.dmg = 'rounded';
+        return res(false, 'damage', 'The socket slipped and rounded the head.', 'deny');
+      }
+    }
+    if (b.dmg === 'rounded') return refuse('The head is rounded. Nothing grips it. It needs a repair.');
+
+    if (tool.type === 'ratchet') {
+      if (b.s !== 'out') {                       // loosen and remove
+        if ((opts.seized || []).indexOf(i) !== -1 && !b.oil) {
+          if (strict) return refuse('It is not moving. Soak it with penetrating oil before you lean on it.');
+          b.dmg = 'snapped'; b.s = 'out'; b.log = []; b.k = [];
+          return res(false, 'damage', 'It let go with a crack. The bolt snapped off in the head.', 'deny');
+        }
+        b.s = 'out'; b.log = []; b.k = []; b.hand = false; b.dmg = null;
+        return res(true, 'ok', 'Out.', 'loosen');
+      }
+    }
+    if (b.dmg) return refuse('The threads are damaged. It needs a repair.');
+
+    // from here on the bolt is being run in or tightened
+    if (b.s === 'out' && group.handStart && !b.hand) {
+      if (strict) return refuse('Start this one by hand first. Driving it in with a tool is how threads get crossed.');
+      b.dmg = 'crossed'; b.s = 'in';
+      return res(false, 'damage', 'It went tight after two turns. Cross-threaded.', 'deny');
+    }
+    if (tool.type === 'ratchet') {
+      b.s = 'in'; b.log = []; b.k = [];
+      return res(true, 'ok', 'Snug. Not torqued yet.', 'turn');
+    }
+
+    // torque wrench
+    var passes = passesFor(group), pass = passCount(b), spec = specFor(group, pass), fin = finalSpec(group);
+    var applied = hasSpec(group) ? convert(Number(tool.setting), tool.unit, group.torque.unit) : Number(tool.setting) || 0;
+    if (hasSpec(group) && !(applied > 0)) return refuse('Set the wrench first.');
+    if (strict) {
+      if (pass >= passes) return refuse('This bolt already has all its passes.');
+      var groupPass = currentPass(group, bolts);
+      if (pass > groupPass) return refuse('That bolt already has pass ' + (groupPass + 1) + '. Finish this pass on the others before going around again.');
+      var order = torqueOrder(group), next = nextInOrder(group, bolts);
+      if (order && next !== -1 && next !== i) return refuse('Out of sequence. Next is position ' + (order.indexOf(next) + 1) + ' in the tightening order.');
+      if (hasSpec(group) && Math.abs(applied - spec) > spec * 0.05) {
+        return refuse('The wrench is set to ' + tool.setting + ' ' + tool.unit + '. This pass is ' + spec + ' ' + group.torque.unit + '.');
+      }
+    }
+    var counter = 0;
+    bolts.forEach(function (x) { x.k.forEach(function (v) { if (v > counter) counter = v; }); });
+    b.s = 'in';
+    if (hasSpec(group) && applied >= fin * 1.5) {
+      b.dmg = 'stripped';
+      return res(false, 'damage', 'It never clicked. The threads pulled out.', 'deny');
+    }
+    b.log.push(applied); b.k.push(counter + 1);
+    return res(true, 'ok', 'Click.', 'turn');
+  }
+
+  // Tightening with the right tool and setting, the way the flat Plan diagrams do it.
+  function applyTorque(group, bolts, i) {
+    if (!validBolts(group, bolts)) bolts = newBolts(group, false);
+    var b = bolts[i], start = bolts;
+    if (b.s === 'found') { start = copyBolts(bolts); start.forEach(function (x) { if (x.s === 'found') { x.s = 'out'; } }); }
+    if (group.handStart) { start = copyBolts(start); start[i].hand = true; }
+    var pass = passCount(start[i]);
+    var tool = { type: 'torque', socket: group.socket, setting: specFor(group, pass) || 1, unit: group.torque ? group.torque.unit : 'lb-ft' };
+    var r = actOnBolt(group, start, i, tool, { strict: true });
+    return { ok: r.ok, bolts: r.bolts, error: r.ok ? null : r.text };
+  }
+
+  // What is wrong with a group as it stands. Returns [{ type, n }].
+  function evaluateGroup(group, bolts) {
+    var faults = [], count = {};
+    function add(type) { count[type] = (count[type] || 0) + 1; }
+    if (!validBolts(group, bolts) || bolts.every(function (b) { return b.s === 'found' && !b.dmg; })) return faults;
+    var passes = passesFor(group), fin = finalSpec(group);
+    bolts.forEach(function (b) {
+      if (b.dmg) return add(b.dmg);
+      if (b.s === 'found') return;
+      if (b.s !== 'in') return add('missing');
+      if (!b.log.length) return add('snug');
+      if (b.log.length < passes) add('skipped');
+      if (fin != null) {
+        var got = Math.max.apply(null, b.log);
+        if (got < fin * 0.9) add('loose'); else if (got > fin * 1.15) add('over');
+      }
+    });
+    // tightening order, and finishing one pass before starting the next
+    var order = torqueOrder(group), bad = false, prevMax = 0;
+    for (var p = 0; p < passes && !bad; p++) {
+      var done = [];
+      bolts.forEach(function (b, i) { if (b.s === 'in' && !b.dmg && b.k.length > p) done.push({ i: i, k: b.k[p] }); });
+      if (!done.length) break;
+      done.sort(function (x, y) { return x.k - y.k; });
+      if (done[0].k < prevMax) bad = true;
+      prevMax = done[done.length - 1].k;
+      if (order) {
+        var expect = order.filter(function (i) { return done.some(function (d) { return d.i === i; }); });
+        if (done.some(function (d, n) { return d.i !== expect[n]; })) bad = true;
+      }
+    }
+    if (bad) count.sequence = 1;
+    Object.keys(count).forEach(function (t) { faults.push({ type: t, n: count[t] }); });
+    return faults;
+  }
+
+  var FAULT_TEXT = {
+    rounded: 'rounded head', snapped: 'snapped off in the hole', stripped: 'stripped threads', crossed: 'cross-threaded',
+    missing: 'not fitted', snug: 'run in but never torqued', skipped: 'missed a torque pass', loose: 'under-torqued', over: 'over-torqued',
+    sequence: 'tightened in the wrong order'
+  };
+  function faultText(f) {
+    return f.type === 'sequence' ? FAULT_TEXT.sequence : f.n + ' ' + FAULT_TEXT[f.type];
+  }
+
+  // Repair a damaged bolt: extracted, thread repaired, new bolt ready to go in.
+  function repairBolt(bolts, i) {
+    bolts = copyBolts(bolts);
+    bolts[i] = { s: 'out', log: [], k: [], oil: false, hand: false, dmg: null };
+    return bolts;
+  }
+
+  // ---------- parts held on by bolts ----------
+  // Looks up where a fastener group lives on the 3D model: { part, spec } or null.
+  function boltHost(data, stepId, groupId) {
+    var found = null;
+    (data.modelParts || []).forEach(function (p) {
+      (p.bolts || []).forEach(function (b) { if (b.step === stepId && b.group === groupId) found = { part: p, spec: b }; });
+    });
+    return found;
+  }
+  function boltsFor(state, stepId, group, asFound) {
+    var rec = ((state.bolts || {})[stepId] || {})[group.id];
+    return validBolts(group, rec) ? rec : newBolts(group, asFound);
+  }
+  // Can this part be lifted off? steps = active steps by id. Returns { ok, reason, held }.
+  function canLift(part, data, steps, state, isOn) {
+    var off = (state.phys || {}).off || {}, held = 0;
+    isOn = isOn || function (id) { return !off[id]; };   // caller can say which parts are actually on the engine
+    var blocker = (part.under || []).filter(function (id) { return isOn(id) && data.modelParts.some(function (p) { return p.id === id; }); })[0];
+    if (blocker) {
+      var bp = data.modelParts.filter(function (p) { return p.id === blocker; })[0];
+      return { ok: false, held: 0, reason: 'The ' + bp.name.toLowerCase() + ' is in the way. Take that off first.' };
+    }
+    (part.bolts || []).forEach(function (spec) {
+      if (spec.holds === false) return;
+      var step = steps[spec.step], g = step && step.fasteners.filter(function (f) { return f.id === spec.group; })[0];
+      if (!g) return;
+      boltsFor(state, spec.step, g, spec.asFound).forEach(function (b) { if (b.s !== 'out') held++; });
+    });
+    if (held) return { ok: false, held: held, reason: 'Still held by ' + held + ' fastener' + (held === 1 ? '' : 's') + '.' };
+    return { ok: true, held: 0, reason: '' };
   }
 
   function checkResult(check, value) {
@@ -197,26 +399,25 @@
   }
 
   function stepStatus(step, state) {
-    var done = state.done || {}, fs = (state.fasteners || {})[step.id] || {}, cs = (state.checks || {})[step.id] || {};
+    var done = state.done || {}, fs = (state.bolts || {})[step.id] || {}, cs = (state.checks || {})[step.id] || {};
+    var wasOff = (state.phys || {}).wasOff || {};
     var missing = step.requires.filter(function (id) { return !done[id]; });
     var fastenersOk = step.fasteners.every(function (g) { return groupComplete(g, fs[g.id]); });
-    var results = step.checks.map(function (c) { return checkResult(c, cs[c.id]); });
+    var results = step.checks.map(function (c) {
+      return c.type === 'off' ? (wasOff[c.part] ? 'pass' : 'pending') : checkResult(c, cs[c.id]);
+    });
     var failed = results.indexOf('fail') !== -1;
     var checksOk = results.every(function (r) { return r === 'pass'; });
-    var progress = Object.keys(fs).some(function (k) { return fs[k].some(function (x) { return x > 0; }); }) ||
-      results.some(function (r) { return r !== 'pending'; });
+    var progress = Object.keys(fs).length > 0 || results.some(function (r) { return r !== 'pending'; });
+    var lenient = !!state.level && state.level !== 'apprentice';   // above apprentice you may leave bolts undone, and pay for it later
     var status;
     if (done[step.id]) status = (missing.length || failed) ? 'out-of-order' : 'done';
     else if (failed) status = 'failed';
     else if (missing.length) status = 'locked';
     else status = progress ? 'in-progress' : 'ready';
     return {
-      status: status,
-      missing: missing,
-      fastenersOk: fastenersOk,
-      checksOk: checksOk,
-      failed: failed,
-      canComplete: !missing.length && fastenersOk && checksOk
+      status: status, missing: missing, fastenersOk: fastenersOk, checksOk: checksOk, failed: failed,
+      canComplete: !missing.length && checksOk && (fastenersOk || lenient)
     };
   }
 
@@ -293,7 +494,37 @@
     evaluateWear(ctx, data.consumables, state).forEach(function (w) {
       if (w.acceptedRisk) issues.push({ level: 'warning', where: w.item.name, text: 'Reusing against the recommendation. ' + w.reason });
     });
+    // Torque faults. A silent mentor (master) says nothing until the engine has been test-run.
+    var master = state.level === 'master';
+    steps.forEach(function (s) {
+      if (master ? !state.tested : !(state.done || {})[s.id]) return;
+      s.fasteners.forEach(function (g) {
+        var faults = evaluateGroup(g, ((state.bolts || {})[s.id] || {})[g.id]);
+        if (faults.length) issues.push({ level: 'error', where: g.name, text: faults.map(faultText).join(', ') + '. Step: ' + s.title });
+      });
+    });
+    if (state.repairs) issues.push({ level: 'warning', where: 'Repairs', text: state.repairs + ' damaged fastener' + (state.repairs === 1 ? '' : 's') + ' drilled out or re-threaded so far. Each one is time and money.' });
     return issues;
+  }
+
+  // What happens if you start the engine as it stands on the bench.
+  // Returns { blockers: [text], symptoms: [{ where, text, causes }] }.
+  function testRun(ctx, data, state) {
+    var steps = {}, off = (state.phys || {}).off || {}, blockers = [], symptoms = [];
+    activeSteps(ctx, data.steps).forEach(function (s) { steps[s.id] = s; });
+    (data.modelParts || []).forEach(function (part) {
+      if (part.scene !== 'bench' || !part.bolts || !matches(part.when, ctx)) return;
+      if (off[part.id]) { blockers.push('The ' + part.name.toLowerCase() + ' is not on the engine.'); return; }
+      part.bolts.forEach(function (spec) {
+        var step = steps[spec.step], g = step && step.fasteners.filter(function (f) { return f.id === spec.group; })[0];
+        if (!g) return;
+        var bolts = boltsFor(state, spec.step, g, spec.asFound);
+        if (!spec.asFound && bolts.every(function (b) { return b.s === 'out' && !b.dmg; })) { blockers.push(g.name + ': not fitted yet.'); return; }
+        var faults = evaluateGroup(g, bolts);
+        if (faults.length) symptoms.push({ where: g.name, text: spec.leak || 'This joint will not hold.', causes: faults.map(faultText) });
+      });
+    });
+    return { blockers: blockers, symptoms: symptoms };
   }
 
   // ---------- how much of the data still needs a human check ----------
@@ -328,7 +559,10 @@
 
   return {
     partVisible: partVisible, matches: matches, rpmAt: rpmAt, buildContext: buildContext, evaluateRules: evaluateRules, verdict: verdict,
-    activeSteps: activeSteps, passesFor: passesFor, torqueOrder: torqueOrder, emptyCounts: emptyCounts,
+    activeSteps: activeSteps, passesFor: passesFor, torqueOrder: torqueOrder,
+    SOCKETS: SOCKETS, socketById: socketById, convert: convert, newBolts: newBolts, boltsFor: boltsFor, hasSpec: hasSpec, specFor: specFor,
+    passCount: passCount, boltDone: boltDone, currentPass: currentPass, nextInOrder: nextInOrder, groupProgress: groupProgress,
+    actOnBolt: actOnBolt, evaluateGroup: evaluateGroup, faultText: faultText, repairBolt: repairBolt, boltHost: boltHost, canLift: canLift, testRun: testRun,
     applyTorque: applyTorque, groupComplete: groupComplete, checkResult: checkResult, stepStatus: stepStatus,
     evaluateWear: evaluateWear, buildBom: buildBom, projectIssues: projectIssues, dataAudit: dataAudit
   };

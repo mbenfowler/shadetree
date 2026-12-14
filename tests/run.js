@@ -95,20 +95,147 @@ test('star order for six bolts', () => {
   assert.strictEqual(new Set(o).size, 10);
 });
 
-test('torque sequence and passes are enforced', () => {
-  const g = { qty: 6, pattern: { order: 'star' }, torque: { stages: [15, 37, 74], unit: 'lb-ft' } };
-  let r = E.applyTorque(g, null, 1);
+// ---------- bolts: tools, removal, mistakes ----------
+const FLEX = { id: 'flex', qty: 6, socket: '15', pattern: { order: 'star' }, torque: { stages: [15, 37, 74], unit: 'lb-ft' } };
+const wrench = (setting, unit, socket) => ({ type: 'torque', socket: socket || '15', setting, unit: unit || 'lb-ft' });
+const ratchet = (socket) => ({ type: 'ratchet', socket });
+const STAR = [0, 3, 1, 4, 2, 5];
+function torqueAll(g, bolts, settings, order, opts) {
+  settings.forEach((t) => order.forEach((i) => { bolts = E.actOnBolt(g, bolts, i, wrench(t), opts).bolts; }));
+  return bolts;
+}
+
+test('the flat diagram path still enforces sequence and passes', () => {
+  let r = E.applyTorque(FLEX, null, 1);
   assert(!r.ok && /Out of sequence/.test(r.error));
-  let counts = null;
-  [0, 3, 1, 4, 2, 5].forEach((b) => { r = E.applyTorque(g, counts, b); assert(r.ok); counts = r.counts; });
-  assert(!E.groupComplete(g, counts));
-  for (let pass = 0; pass < 2; pass++) [0, 3, 1, 4, 2, 5].forEach((b) => { r = E.applyTorque(g, counts, b); assert(r.ok); counts = r.counts; });
-  assert(E.groupComplete(g, counts));
-  assert(!E.applyTorque(g, counts, 0).ok);
-  // any-order group refuses a second pass on one bolt before the first pass is finished
-  const any = { qty: 2, pattern: { order: 'any' }, torque: { stages: [11, 22], unit: 'lb-ft' } };
-  r = E.applyTorque(any, null, 1); assert(r.ok);
-  assert(!E.applyTorque(any, r.counts, 1).ok);
+  let bolts = null;
+  for (let pass = 0; pass < 3; pass++) STAR.forEach((i) => { r = E.applyTorque(FLEX, bolts, i); assert(r.ok, r.error); bolts = r.bolts; });
+  assert(E.groupComplete(FLEX, bolts));
+  assert.deepStrictEqual(E.evaluateGroup(FLEX, bolts), []);
+  assert(!E.applyTorque(FLEX, bolts, 0).ok);
+});
+
+test('a strict mentor refuses the wrong setting, socket and order', () => {
+  const strict = { strict: true };
+  let bolts = E.newBolts(FLEX, false);
+  assert(/set to 74/.test(E.actOnBolt(FLEX, bolts, 0, wrench(74), strict).text));
+  assert(/would round/.test(E.actOnBolt(FLEX, bolts, 0, wrench(15, 'lb-ft', 'plug'), strict).text));
+  assert(/does not fit/.test(E.actOnBolt(FLEX, bolts, 0, wrench(15, 'lb-ft', '10'), strict).text));
+  assert(/Out of sequence/.test(E.actOnBolt(FLEX, bolts, 2, wrench(15), strict).text));
+  assert(E.actOnBolt(FLEX, bolts, 0, wrench(180, 'in-lb'), strict).ok, '180 in-lb is 15 lb-ft');
+});
+
+test('without the mentor, mistakes go through and are found afterwards', () => {
+  const types = (bolts) => E.evaluateGroup(FLEX, bolts).map((f) => f.type).sort();
+  // straight to final torque, clockwise round the circle
+  let bolts = torqueAll(FLEX, E.newBolts(FLEX, false), [74], [0, 1, 2, 3, 4, 5]);
+  assert.deepStrictEqual(types(bolts), ['sequence', 'skipped']);
+  // right order and passes, but the wrench was left on the middle setting
+  bolts = torqueAll(FLEX, E.newBolts(FLEX, false), [15, 37, 37], STAR);
+  assert.deepStrictEqual(types(bolts), ['loose']);
+  // one bolt done all three passes before the others were started
+  bolts = E.newBolts(FLEX, false);
+  [15, 37, 74].forEach((t) => { bolts = E.actOnBolt(FLEX, bolts, 0, wrench(t)).bolts; });
+  bolts = torqueAll(FLEX, bolts, [15, 37, 74], [3, 1, 4, 2, 5]);
+  assert(types(bolts).includes('sequence'));
+  // snugged with the ratchet and forgotten
+  bolts = E.newBolts(FLEX, false);
+  STAR.forEach((i) => { bolts = E.actOnBolt(FLEX, bolts, i, ratchet('15')).bolts; });
+  assert.deepStrictEqual(E.evaluateGroup(FLEX, bolts), [{ type: 'snug', n: 6 }]);
+  // done properly
+  bolts = torqueAll(FLEX, E.newBolts(FLEX, false), [15, 37, 74], STAR);
+  assert.deepStrictEqual(types(bolts), []);
+  assert(E.groupComplete(FLEX, bolts));
+});
+
+test('units matter: foot-pounds on an inch-pound bolt strips it', () => {
+  const INTAKE = { id: 'intake', qty: 2, socket: '8', pattern: { order: 'any' }, torque: { stages: [44, 89], unit: 'in-lb' } };
+  const r = E.actOnBolt(INTAKE, E.newBolts(INTAKE, false), 0, { type: 'torque', socket: '8', setting: 44, unit: 'lb-ft' });
+  assert.strictEqual(r.kind, 'damage');
+  assert.strictEqual(r.bolts[0].dmg, 'stripped');
+  assert.deepStrictEqual(E.evaluateGroup(INTAKE, r.bolts).map((f) => f.type).sort(), ['missing', 'stripped']);
+});
+
+test('removal: seized bolts snap dry, come out oiled; wrong socket rounds; repair resets', () => {
+  const EXH = { id: 'exh-l', qty: 6, socket: '13', pattern: { order: 'center-out', rows: 1 }, torque: { stages: [11, 18], unit: 'lb-ft' } };
+  const opts = { seized: [0, 5] };
+  let bolts = E.newBolts(EXH, true);
+  assert(bolts.every((b) => b.s === 'found'));
+  assert.deepStrictEqual(E.evaluateGroup(EXH, bolts), [], 'untouched donor bolts are not a fault');
+  let r = E.actOnBolt(EXH, bolts, 2, ratchet('13'), opts);
+  assert(r.ok && r.bolts[2].s === 'out' && r.anim === 'loosen');
+  r = E.actOnBolt(EXH, bolts, 0, ratchet('13'), opts);
+  assert.strictEqual(r.bolts[0].dmg, 'snapped');
+  assert(/Soak/.test(E.actOnBolt(EXH, bolts, 0, ratchet('13'), { seized: [0, 5], strict: true }).text));
+  let oiled = E.actOnBolt(EXH, bolts, 0, { type: 'oil' }, opts).bolts;
+  r = E.actOnBolt(EXH, oiled, 0, ratchet('13'), opts);
+  assert(r.ok && r.bolts[0].s === 'out');
+  r = E.actOnBolt(EXH, bolts, 1, ratchet('15'), opts);
+  assert.strictEqual(r.bolts[1].dmg, 'rounded');
+  assert(!E.actOnBolt(EXH, r.bolts, 1, ratchet('13'), opts).ok, 'a rounded head cannot be gripped');
+  const fixed = E.repairBolt(r.bolts, 1);
+  assert(fixed[1].s === 'out' && !fixed[1].dmg);
+});
+
+test('hand-start fasteners cross-thread if driven in with a tool', () => {
+  const PLUGS = { id: 'plugs', qty: 2, socket: 'plug', handStart: true, pattern: { order: 'any' }, torque: { value: 11, unit: 'lb-ft' } };
+  let bolts = E.newBolts(PLUGS, false);
+  assert.strictEqual(E.actOnBolt(PLUGS, bolts, 0, wrench(11, 'lb-ft', 'plug')).bolts[0].dmg, 'crossed');
+  bolts = E.actOnBolt(PLUGS, bolts, 0, { type: 'hand' }).bolts;
+  const r = E.actOnBolt(PLUGS, bolts, 0, wrench(11, 'lb-ft', 'plug'));
+  assert(r.ok && E.boltDone(PLUGS, r.bolts[0]));
+});
+
+test('parts stay on until their fasteners are out, and stacked parts block each other', () => {
+  const ctx = E.buildContext(data.defaultProfile, data);
+  const steps = {}; E.activeSteps(ctx, data.steps).forEach((s) => { steps[s.id] = s; });
+  const part = (id) => data.modelParts.find((p) => p.id === id);
+  const state = { bolts: {}, phys: { off: {}, wasOff: {} } };
+  let can = E.canLift(part('e-intake'), data, steps, state);
+  assert(!can.ok && can.held === 10);
+  const g = steps.b5.fasteners.find((f) => f.id === 'intake');
+  let bolts = E.newBolts(g, true);
+  for (let i = 0; i < 10; i++) bolts = E.actOnBolt(g, bolts, i, ratchet('8')).bolts;
+  state.bolts.b5 = { intake: bolts };
+  assert(E.canLift(part('e-intake'), data, steps, state).ok);
+  assert(/in the way/.test(E.canLift(part('e-valley'), data, steps, state).reason));
+  state.phys.off['e-intake'] = true;
+  assert(/Still held/.test(E.canLift(part('e-valley'), data, steps, state).reason));
+});
+
+test('physical checks, lenient completion and fault reporting by mentor level', () => {
+  const ctx = E.buildContext(data.defaultProfile, data);
+  const steps = E.activeSteps(ctx, data.steps);
+  const b3 = steps.find((s) => s.id === 'b3'), b8 = steps.find((s) => s.id === 'b8');
+  assert(b3.checks.some((c) => c.type === 'off' && c.part === 'e-intake'));
+  const done = { b1: true };
+  let st = E.stepStatus(b3, { done, checks: { b3: { covered: true } }, phys: { wasOff: {} } });
+  assert(!st.canComplete, 'intake has not been lifted off');
+  st = E.stepStatus(b3, { done, checks: { b3: { covered: true } }, phys: { wasOff: { 'e-intake': true } } });
+  assert(st.canComplete);
+  // water pump: bolts left snug
+  const g = b8.fasteners[0];
+  let bolts = E.newBolts(g, false);
+  for (let i = 0; i < g.qty; i++) bolts = E.actOnBolt(g, bolts, i, ratchet('10')).bolts;
+  const base = { done, bolts: { b8: { pump: bolts } }, phys: { off: {}, wasOff: {} } };
+  assert(!E.stepStatus(b8, Object.assign({ level: 'apprentice' }, base)).canComplete);
+  assert(E.stepStatus(b8, Object.assign({ level: 'journeyman' }, base)).canComplete);
+  const finished = Object.assign({}, base, { done: { b1: true, b8: true } });
+  const has = (state) => E.projectIssues(ctx, data, state).some((i) => /never torqued/.test(i.text));
+  assert(has(Object.assign({ level: 'journeyman' }, finished)));
+  assert(!has(Object.assign({ level: 'master' }, finished)), 'master hears nothing until a test run');
+  assert(has(Object.assign({ level: 'master', tested: true }, finished)));
+  const run = E.testRun(ctx, data, Object.assign({ level: 'master' }, finished));
+  assert(run.symptoms.some((s) => /Coolant/.test(s.text)));
+  assert(run.blockers.some((b) => /not fitted/.test(b)), 'flexplate and mount plates are not on yet');
+});
+
+test('every 3D fastener group has a socket, and seized indexes are in range', () => {
+  data.modelParts.forEach((p) => (p.bolts || []).forEach((b) => {
+    const g = data.steps.find((s) => s.id === b.step).fasteners.find((f) => f.id === b.group);
+    assert(g.socket && E.socketById(g.socket), b.step + '/' + b.group + ' has no socket');
+    (b.seized || []).forEach((i) => assert(i < g.qty));
+  }));
 });
 
 test('step locking, measurements and out-of-order detection', () => {
