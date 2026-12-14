@@ -11,13 +11,13 @@ window.ShadetreeView = (function () {
   var host = null, running = false;
   var view = { scene: 'vehicle', mode: 'now', seeThrough: true, explode: 0, selected: null, hover: null, hoverBolt: null,
     group: null, pulled: {}, hidden: {}, cams: {}, toast: null, report: null, showCauses: false,
-    tool: { type: 'ratchet', socket: '10', setting: 18, unit: 'lb-ft' } };
+    tool: { type: 'ratchet', socket: '10', setting: 18, unit: 'lb-ft', ext: false }, say: null, tipIdx: {}, seen: {}, run: null, sound: true };
   var MODES = [['before', 'As it sits'], ['now', 'Right now'], ['after', 'Finished']];
   var SCENES = { vehicle: { label: 'Whole vehicle', cam: [118, 78, 132], target: [5, 26, 0], center: [5, 20, 0], spread: 42 },
     bench: { label: 'Engine on the bench', cam: [78, 50, -44], target: [37, 28, 0], center: [37, 27, 0], spread: 13 } };
   var BOLT = { bolt: { r: 0.72, h: 0.55 }, sensor: { r: 0.8, h: 1.5 }, plug: { r: 0.45, h: 1.9 } };
-  var COLOR = { fresh: 0xb9bec6, found: 0x7d7468, oiled: 0x3f86c9, hand: 0xe6e9ee, hole: 0x0d0e10, part: 0xf0a030, full: 0x4fb477, bad: 0xe5534b };
-  var TOOLS = [['hand', 'Hand'], ['ratchet', 'Ratchet'], ['torque', 'Torque wrench'], ['oil', 'Penetrating oil']];
+  var COLOR = { fresh: 0xb9bec6, found: 0x7d7468, oiled: 0x3f86c9, hand: 0xe6e9ee, hole: 0x0d0e10, part: 0xf0a030, full: 0x4fb477, bad: 0xe5534b, prep: 0x5b7fe0, heat: 0xff6a2a };
+  var TOOLS = [['hand', 'Hand'], ['ratchet', 'Ratchet'], ['breaker', 'Breaker bar'], ['torque', 'Torque wrench'], ['oil', 'Penetrating oil'], ['heat', 'Torch'], ['locker', 'Thread locker']];
   var LEVELS = [['apprentice', 'stops mistakes'], ['journeyman', 'checks finished steps'], ['master', 'stays silent']];
 
   function esc(s) {
@@ -46,16 +46,18 @@ window.ShadetreeView = (function () {
     var step = snap.byId[stepId];
     return step ? step.fasteners.filter(function (f) { return f.id === groupId; })[0] : null;
   }
-  function hostOf(stepId, groupId) { return E.boltHost(D, stepId, groupId); }
+  function hostOf(stepId, groupId) { return E.boltHost(D, stepId, groupId, api ? api.ctx() : null); }
   function boltsOf(snap, stepId, g) {
     var where = hostOf(stepId, g.id);
     return E.boltsFor(snap.st, stepId, g, !!(where && where.spec.asFound));
   }
-  function working() { return view.scene === 'bench' && view.mode === 'now'; }
+  function working() { return view.mode === 'now'; }
+  function clock(min) { min = Math.round(min); return (min >= 60 ? Math.floor(min / 60) + ' h ' : '') + (min % 60) + ' min'; }
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
   function present(part, snap) {
     if (sceneOf(part) !== view.scene) return false;
-    if (working()) {
+    if (working() && view.scene === 'bench') {
       // on the bench, what you see is what is physically there: donor parts always, new parts once their step is open
       if (!E.matches(part.when, snap.ctx)) return false;
       if (!part.stock && !E.partVisible(part, 'now', snap.ctx, snap.done, snap.ready)) return false;
@@ -261,8 +263,30 @@ window.ShadetreeView = (function () {
     return hit ? hit.object.userData : null;
   }
 
-  function boltMesh(b) {
-    return S.bolts.filter(function (m) { var x = m.userData.bolt; return x.step === b.step && x.group === b.group && x.index === b.index; })[0];
+  function boltMesh(b, partId) {
+    return S.bolts.filter(function (m) { var x = m.userData.bolt; return m.userData.id === partId && x.step === b.step && x.group === b.group && x.index === b.index; })[0];
+  }
+
+  // ---------- the mentor ----------
+  function say(text) {
+    if (!text || !api || (api.state().level || 'journeyman') === 'master') return;
+    view.say = { text: text, until: performance.now() + 11000 };
+  }
+  function sayOnce(key, text) { if (view.seen[key]) return; view.seen[key] = true; say(text); }
+  // First time you turn to a fastener group: what he would tell you before you start.
+  function introduce(snap, stepId, g) {
+    var key = stepId + '/' + g.id;
+    if (view.seen[key]) return;
+    view.seen[key] = true;
+    var where = hostOf(stepId, g.id), spec = where ? where.spec : {}, lines = [], step = snap.byId[stepId], m = D.mentor || {};
+    if (spec.seized && boltsOf(snap, stepId, g).some(function (b) { return b.s === 'found'; })) lines.push('Some of these are rusted in. Soak them and give the oil fifteen minutes, or use heat.');
+    if (spec.tight) lines.push('These are in hard. Breaker bar to crack them loose.');
+    if (spec.reach) lines.push('You will want an extension to get down to these.');
+    if (g.handStart) lines.push('Start these with your fingers.');
+    if (g.prep) lines.push('Thread locker on these before they go in.');
+    var tips = (step && step.tips) || [], i = view.tipIdx[stepId] || 0;
+    if (tips[i]) { lines.push(tips[i]); view.tipIdx[stepId] = i + 1; }
+    if (lines.length && m.name) say(lines.join(' '));
   }
   function animate(mesh, type) {
     if (!mesh) return;
@@ -287,11 +311,17 @@ window.ShadetreeView = (function () {
       return false;
     }
     api.setOff(part.id, true);
+    if (part.gasket && D.mentor) sayOnce('gasket/' + part.id, D.mentor.gasket);
     return true;
   }
   function refit(part, snap) {
     var need = (part.needsOn || []).map(partById).filter(function (p) { return p && !isOn(p, snap); })[0];
     if (need) { toast('Fit the ' + lower(need.name) + ' first.', 'bad'); return false; }
+    if (snap.level === 'apprentice') {   // the strict mentor will not let it go back on wrong
+      if (part.gasket && !part.gasket.reusable && snap.st.phys.gasket[part.id] === 'used') { toast('Fit the new ' + part.gasket.name + ' first.', 'bad'); return false; }
+      var pc = E.physCtx(snap.st), no = (part.refitNeeds || []).filter(function (n) { return E.matches(n.when, pc); })[0];
+      if (no) { toast(no.text, 'bad'); return false; }
+    }
     api.setOff(part.id, false);
     return true;
   }
@@ -301,14 +331,18 @@ window.ShadetreeView = (function () {
     view.selected = hostId;
     view.group = { step: b.step, group: b.group };
     if (!g) return refresh();
-    if (!working()) { toast('Switch to Right now to work on the engine.', 'bad'); return refresh(); }
+    if (!working()) { toast('Switch to Right now to turn wrenches.', 'bad'); return refresh(); }
+    introduce(snap, b.step, g);
     var above = (part.under || []).map(partById).filter(function (p) { return p && isOn(p, snap); })[0];
     if (above) { toast('The ' + lower(above.name) + ' is in the way.', 'bad'); return refresh(); }
     if (snap.off[hostId] && tool.type !== 'oil') {
       if (!snap.st.smart) { toast('The ' + lower(part.name) + ' is set aside. Refit it first.', 'bad'); return refresh(); }
       if (!refit(part, snap)) return refresh();
     }
-    var r = api.act(b.step, b.group, b.index, tool), mesh = boltMesh(b);
+    var r = api.act(b.step, b.group, b.index, tool), mesh = boltMesh(b, hostId), m = D.mentor || {};
+    if (r.kind === 'damage' && m.damage) say(m.damage[r.bolts[b.index].dmg]);
+    else if (r.ok && tool.type === 'oil') sayOnce('soak', m.soak);
+    else if (r.ok && tool.type === 'heat') sayOnce('heat', m.heat);
     animate(mesh, r.anim || (r.ok ? 'turn' : 'deny'));
     var text = r.text, kind = r.kind === 'ok' ? 'ok' : 'bad';
     if (r.ok && E.groupComplete(g, r.bolts)) text = g.name + ': every one has had its passes.';
@@ -335,19 +369,27 @@ window.ShadetreeView = (function () {
     var c = new THREE.Vector3(), n = new THREE.Vector3(), count = 0, first = null;
     S.bolts.forEach(function (m) {
       var b = m.userData.bolt;
-      if (b.step !== stepId || b.group !== groupId) return;
+      if (m.userData.id !== part.id || b.step !== stepId || b.group !== groupId) return;
       c.add(m.userData.labelAt); n.add(m.userData.n); count++;
       if (!first) first = m.userData.n;
     });
     if (!count) return;
     c.multiplyScalar(1 / count);
-    if (n.length() < 0.5) n.copy(first);   // bolts on both sides of the engine: look at the first side
+    n.multiplyScalar(1 / count);
+    if (n.length() < 0.8) n.copy(first);   // bolts on both sides of the engine: look at the first side
     n.normalize();
-    var eye = c.clone().addScaledVector(n, 34);
+    var reach = 0;   // stand far enough back to see the whole group
+    S.bolts.forEach(function (m) {
+      var b = m.userData.bolt;
+      if (m.userData.id === part.id && b.step === stepId && b.group === groupId) reach = Math.max(reach, m.userData.labelAt.distanceTo(c));
+    });
+    var eye = c.clone().addScaledVector(n, Math.max(34, reach * 3.4));
     if (Math.abs(n.y) > 0.9) eye.x += 10; else eye.y += 7;
     S.camera.position.copy(eye);
     S.controls.target.copy(c);
     S.controls.update();
+    var snap = snapshot(), g = groupOf(snap, stepId, groupId);
+    if (g) introduce(snap, stepId, g);
   }
 
   function drawSpec(text) {
@@ -395,8 +437,8 @@ window.ShadetreeView = (function () {
       if (!live) color = view.mode === 'after' ? COLOR.full : COLOR.found;
       else if (rec.dmg === 'snapped') { color = COLOR.bad; flat = true; }
       else if (rec.dmg) color = COLOR.bad;
-      else if (rec.s === 'out') { if (rec.hand) color = COLOR.hand; else { color = COLOR.hole; flat = true; } }
-      else if (rec.s === 'found') color = rec.oil ? COLOR.oiled : COLOR.found;
+      else if (rec.s === 'out') { if (rec.hand) color = COLOR.hand; else if (rec.prep) color = COLOR.prep; else { color = COLOR.hole; flat = true; } }
+      else if (rec.s === 'found') color = rec.heat ? COLOR.heat : rec.oil ? COLOR.oiled : COLOR.found;
       else color = E.boltDone(g, rec) ? COLOR.full : rec.log.length ? COLOR.part : COLOR.fresh;
       var isNext = guides && active && c.next === b.index;
       m.visible = true;
@@ -436,6 +478,7 @@ window.ShadetreeView = (function () {
       g.position.lerp(t, 0.18);
     });
     var now = performance.now(), repaint = false, toolOn = false;
+    if (view.run) runFrame(now);
     S.bolts.forEach(function (m) {
       if (m.userData.pulse) { var p = 1.35 + 0.18 * Math.sin(now / 160); m.scale.set(p, m.userData.flat ? 0.16 : 1, p); }
     });
@@ -447,10 +490,13 @@ window.ShadetreeView = (function () {
         if (a.type !== 'hand') {
           S.wrench.visible = toolOn = true;
           S.grip.color.setHex(view.tool.type === 'torque' ? 0xc0392b : 0x2a2d33);
+          S.wrench.scale.set(view.tool.type === 'breaker' ? 1.5 : 1, 1, 1);
           m.getWorldPosition(S.wrench.position);
           S.wrench.position.addScaledVector(m.userData.n, 0.3);
           S.wrench.quaternion.copy(a.base).multiply(turn);
         }
+      } else if (a.type === 'heat') {
+        m.material.color.setHex(k < 0.4 ? 0xffd27a : COLOR.heat);
       } else if (a.type === 'oil') {
         m.material.color.setHex(k < 0.5 ? 0x9fd0ff : COLOR.oiled);
       } else {
@@ -471,6 +517,7 @@ window.ShadetreeView = (function () {
       S.spec.position.addScaledVector(S.specAt.userData.n, 1.5).addScaledVector(new THREE.Vector3(0, 1, 0).applyQuaternion(S.camera.quaternion), 4.6);
     }
     if (host && view.toast && now > view.toast.until) { view.toast = null; showToast(); }
+    if (host && view.say && now > view.say.until) { view.say = null; showMentor(); }
     S.controls.update();
     S.renderer.render(S.scene, S.camera);
     window.requestAnimationFrame(tick);
@@ -520,6 +567,7 @@ window.ShadetreeView = (function () {
     if (E.groupComplete(g, bolts)) return badge('done', 'done');
     if (bolts.every(function (b) { return b.s === 'found'; })) return badge('locked', 'as found');
     var out = bolts.filter(function (b) { return b.s === 'out'; }).length, pr = E.groupProgress(g, bolts);
+    if (!pr.n && !out) return badge('in-progress', 'snug');
     return pr.n ? badge('in-progress', pr.n + ' / ' + pr.total) : badge('ready', out + ' out');
   }
 
@@ -539,7 +587,7 @@ window.ShadetreeView = (function () {
       (g.note ? '<p class="sub">' + esc(g.note) + '</p>' : '');
     if (!working()) html += '<p class="wait">Switch to Right now to work on these.</p>';
     else if (where && snap.off[where.part.id]) html += '<p class="wait">The ' + esc(lower(where.part.name)) + ' is set aside.' + (snap.st.smart ? ' It refits itself when you start on a bolt.' : ' Refit it first.') + '</p>';
-    else if (!here) html += '<p class="wait">' + esc(where ? where.part.name : 'This part') + ' is not on the engine yet. It turns up when its step opens.</p>';
+    else if (!here) html += '<p class="wait">' + esc(where ? where.part.name : 'This part') + ' is not here yet. It turns up when its step opens.</p>';
     html += '<div class="v3d-row">' + badge(st.status, st.status.replace(/-/g, ' ')) + '<span class="g">' + esc(step.title) + '</span>' +
       '<button type="button" data-v="goto" data-id="' + esc(step.id) + '">Open</button></div>';
     if (!snap.done[step.id]) {
@@ -571,10 +619,26 @@ window.ShadetreeView = (function () {
         '</span><button type="button" data-v="group" data-id="' + esc(b.step + '/' + b.group) + '">Go</button></div>';
       if (working()) bolts.forEach(function (rec, i) {
         if (!rec.dmg) return;
+        var bill = E.REPAIR[rec.dmg] || { minutes: 30, cost: 10 };
         repairs += '<div class="v3d-row">' + badge('failed', rec.dmg) + '<span class="g">' + esc(g.name) + ', bolt ' + (i + 1) +
-          '</span><button type="button" data-v="repair" data-id="' + esc(b.step + '/' + b.group + '/' + i) + '">Repair</button></div>';
+          '</span><button type="button" data-v="repair" data-id="' + esc(b.step + '/' + b.group + '/' + i) + '">Repair &middot; ' + clock(bill.minutes) + ' &middot; $' + bill.cost + '</button></div>';
       });
     });
+    var hand = '';
+    if (working() && present(part, snap)) {
+      if (part.gasket) {
+        var gs = snap.st.phys.gasket[part.id];
+        hand += '<div class="v3d-row">' + badge(gs === 'used' ? 'failed' : gs === 'new' ? 'done' : 'info', gs === 'used' ? 'used' : gs === 'new' ? 'new' : 'undisturbed') +
+          '<span class="g">' + esc(cap(part.gasket.name)) + '</span>' + (snap.off[part.id] && gs !== 'new' ?
+          '<button type="button" data-v="gasket">Fit new &middot; ' + clock(part.gasket.minutes) + ' &middot; $' + part.gasket.cost + '</button>' : '') + '</div>';
+      }
+      var pc = E.physCtx(snap.st);
+      (part.actions || []).forEach(function (a) {
+        if (!E.matches(a.when, pc)) return;
+        hand += '<div class="v3d-row"><span class="g">' + esc(a.label) + '</span><button type="button" data-v="action" data-id="' + esc(a.id) + '">Do it' +
+          (a.cost ? ' &middot; $' + a.cost : '') + '</button></div>';
+      });
+    }
     var move;
     if (working() && bolted(part) && present(part, snap)) {
       move = snap.off[part.id] ? '<button type="button" class="primary" data-v="refit">Refit</button>' : '<button type="button" class="primary" data-v="lift">Lift off</button>';
@@ -587,7 +651,8 @@ window.ShadetreeView = (function () {
       '<button type="button" data-v="hide">' + (view.hidden[part.id] ? 'Show' : 'Hide') + '</button>' +
       (part.id === 'v8' ? '<button type="button" data-v="scene" data-id="bench">Open on the bench</button>' : '') +
       '<button type="button" data-v="deselect">Close</button></div>' +
-      (repairs ? '<h3>Damage</h3>' + repairs + '<p class="sub">A repair drills out or re-threads the hole and gives you a new bolt. It is counted against you.</p>' : '') +
+      (repairs ? '<h3>Damage</h3>' + repairs + '<p class="sub">A repair drills out or re-threads the hole and gives you a new bolt. It costs shop time and money.</p>' : '') +
+      (hand ? '<h3>By hand</h3>' + hand : '') +
       (fast ? '<h3>Fasteners on this part</h3>' + fast : '') +
       (steps ? '<h3>Steps that touch it</h3>' + steps : '') + (rules ? '<h3>What the swap needs here</h3>' + rules : '') + '</div>';
   }
@@ -595,7 +660,7 @@ window.ShadetreeView = (function () {
   function jobsCard(snap) {
     var jobs = [], ids = D.steps.map(function (s) { return s.id; });
     D.modelParts.forEach(function (p) {
-      if (sceneOf(p) !== 'bench') return;
+      if (sceneOf(p) !== view.scene || !E.matches(p.when, snap.ctx)) return;
       (p.bolts || []).forEach(function (b) {
         var g = groupOf(snap, b.step, b.group);
         if (g) jobs.push({ b: b, g: g, at: ids.indexOf(b.step) });
@@ -613,10 +678,10 @@ window.ShadetreeView = (function () {
   function panelHtml(snap) {
     var html = '', part = view.selected ? partById(view.selected) : null;
     if (part) html += partCard(part, snap);
-    if (view.scene === 'bench') html += jobsCard(snap);
     if (view.scene === 'vehicle' && !part) {
-      html += '<div class="card"><p><strong>Want to turn wrenches?</strong> That happens on the engine.</p><div class="actions"><button type="button" class="primary" data-v="scene" data-id="bench">Go to the engine on the bench</button></div></div>';
+      html += '<div class="card"><p><strong>Two places to turn wrenches.</strong> The engine is built on the bench. The skid plate, mounts, transmission, transfer case and driveshaft are bolted up here on the Jeep.</p><div class="actions"><button type="button" class="primary" data-v="scene" data-id="bench">Go to the engine on the bench</button></div></div>';
     }
+    html += jobsCard(snap);
     var systems = [], list = D.modelParts.filter(function (p) { return sceneOf(p) === view.scene && E.matches(p.when, snap.ctx); });
     list.forEach(function (p) { if (systems.indexOf(p.system) === -1) systems.push(p.system); });
     html += '<div class="card v3d-list">';
@@ -642,12 +707,14 @@ window.ShadetreeView = (function () {
     if (view.scene === 'vehicle') html += '<label><input type="checkbox" data-v="ghost"' + (view.seeThrough ? ' checked' : '') + '> See-through body</label>';
     html += '<label>Explode <input type="range" min="0" max="1" step="0.01" value="' + view.explode + '" data-v="explode"></label>' +
       '<button type="button" data-v="reset">Reset view</button>';
-    if (view.scene === 'bench') {
+    if (working()) {
       html += '<label>Mentor <select data-v="level">' + LEVELS.map(function (l) {
         return '<option value="' + l[0] + '"' + (snap.level === l[0] ? ' selected' : '') + '>' + esc(l[1]) + '</option>';
       }).join('') + '</select></label>' +
         '<label title="Parts lift off by themselves when their last fastener is out, and refit themselves when you start bolting them down."><input type="checkbox" data-v="smart"' + (snap.st.smart ? ' checked' : '') + '> Smart parts</label>' +
-        '<button type="button" class="primary" data-v="fire">Fire it up</button>';
+        (view.scene === 'bench' ? '<button type="button" class="primary" data-v="fire"' + (view.run ? ' disabled' : '') + '>Fire it up</button>' +
+          '<label><input type="checkbox" data-v="sound"' + (view.sound ? ' checked' : '') + '> Sound</label>' : '') +
+        '<span class="v3d-hud">Shop time <strong>' + clock(snap.st.clock || 0) + '</strong> &middot; Spent <strong>$' + (snap.st.spent || 0) + '</strong></span>';
     }
     return html;
   }
@@ -656,15 +723,19 @@ window.ShadetreeView = (function () {
   function trayHtml() {
     if (!working()) return '';
     var t = view.tool, html = seg('tool', TOOLS, t.type);
-    if (t.type === 'ratchet' || t.type === 'torque') {
-      html += seg('socket', E.SOCKETS.map(function (s) { return [s.id, s.label]; }), t.socket);
+    if (t.type === 'ratchet' || t.type === 'torque' || t.type === 'breaker') {
+      html += seg('socket', E.SOCKETS.map(function (s) { return [s.id, s.label]; }), t.socket) +
+        '<label><input type="checkbox" data-v="ext"' + (t.ext ? ' checked' : '') + '> Extension</label>';
     }
     if (t.type === 'torque') {
       html += '<label>Set to <input type="number" min="0" step="1" value="' + esc(t.setting) + '" data-v="setting" aria-label="Torque wrench setting"></label>' +
         seg('unit', [['in-lb', 'in-lb'], ['lb-ft', 'lb-ft']], t.unit);
     }
+    if (t.type === 'oil') html += '<button type="button" data-v="wait">Wait 15 minutes</button>';
     var hint = { hand: 'Click a loose bolt to start its threads by hand.', ratchet: 'Click a tight bolt to take it out, or a loose one to run it in snug.',
-      torque: 'Click a bolt to pull it to the setting.', oil: 'Click a bolt to soak it before you try to move it.' }[t.type];
+      breaker: 'For cracking loose what the ratchet cannot move. Not for tightening.',
+      torque: 'Click a bolt to pull it to the setting.', oil: 'Click a bolt to soak it. The oil needs fifteen minutes to work.',
+      heat: 'Click a rusted bolt to heat it until it lets go. Only where nothing nearby can burn.', locker: 'Click a bolt that is out to coat its threads.' }[t.type];
     return html + '<span class="hint">' + hint + '</span>';
   }
 
@@ -685,7 +756,119 @@ window.ShadetreeView = (function () {
     if (r.blockers.length) {
       html += '<h3>Still to do before it can really run</h3>' + r.blockers.map(function (x) { return '<div class="v3d-row"><span class="g">' + esc(x) + '</span></div>'; }).join('');
     }
+    html += '<p class="sub">Shop time so far ' + clock(snap.st.clock || 0) + ' &middot; spent $' + (snap.st.spent || 0) + ' &middot; ' + (snap.st.repairs || 0) + ' repair' + (snap.st.repairs === 1 ? '' : 's') + '</p>';
     return html + '<div class="actions"><button type="button" class="primary" data-v="closereport">Back to the bench</button></div></div>';
+  }
+
+  function showMentor() {
+    var el = host && host.querySelector('.v3d-mentor');
+    if (!el) return;
+    el.innerHTML = view.say ? '<div class="card"><strong>' + esc((D.mentor || {}).name || 'Mentor') + '</strong> ' + esc(view.say.text) + '</div>' : '';
+  }
+
+  // ---------- first start: the engine runs in the scene, with gauges, sound and whatever leaks ----------
+  function symptomAt(s) {
+    var v = new THREE.Vector3(), pts = s.group ? S.bolts.filter(function (m) { return m.userData.id === s.part && m.userData.bolt.step + '/' + m.userData.bolt.group === s.group; }) : [];
+    if (pts.length) { pts.forEach(function (m) { v.add(m.userData.home); }); return v.multiplyScalar(1 / pts.length); }
+    var box = new THREE.Box3().setFromObject(S.groups[s.part]);
+    box.getCenter(v);
+    v.y = box.min.y;
+    if (s.part === 'e-block') v.x = box.min.x;
+    return v;
+  }
+  function startSound() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC || !view.sound) return null;
+      var ac = new AC(), out = ac.createGain(), lp = ac.createBiquadFilter(), o1 = ac.createOscillator(), o2 = ac.createOscillator(), g2 = ac.createGain();
+      out.gain.value = 0; out.connect(ac.destination);
+      lp.type = 'lowpass'; lp.frequency.value = 240; lp.connect(out);
+      o1.type = 'sawtooth'; o2.type = 'square'; g2.gain.value = 0.45;
+      o1.connect(lp); o2.connect(g2); g2.connect(lp);
+      o1.start(); o2.start();
+      return { ac: ac, out: out, o1: o1, o2: o2 };
+    } catch (err) { return null; }
+  }
+  function startRun(snap) {
+    var r = E.testRun(snap.ctx, D, snap.st);
+    api.set('tested', true);
+    if (!r.complete) { view.report = r; view.showCauses = false; return; }   // not a whole engine yet: say what the work so far would do
+    var kinds = {}, drips = [], LIQ = { oil: 0x5a3a12, coolant: 0x48d06a, exhaust: 0xa0a0a0 };
+    r.symptoms.forEach(function (s) {
+      kinds[s.kind] = true;
+      if (!LIQ[s.kind]) return;
+      var at = symptomAt(s);
+      for (var i = 0; i < 3; i++) {
+        var mesh = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 8), new THREE.MeshBasicMaterial({ color: LIQ[s.kind], transparent: true, opacity: 0.9 }));
+        mesh.visible = false;
+        S.scene.add(mesh);
+        drips.push({ mesh: mesh, kind: s.kind, at: at, phase: i / 3, fall: Math.max(2, at.y - 0.4), dir: new THREE.Vector3(0, 0.6, at.z < 0 ? -1 : 1) });
+      }
+    });
+    view.selected = null; view.group = null; view.report = null; view.say = null;
+    view.run = { t0: performance.now(), report: r, kinds: kinds, drips: drips, snd: startSound(), amp: 0 };
+  }
+  function endRun() {
+    var R = view.run;
+    if (!R) return;
+    R.drips.forEach(function (d) { S.scene.remove(d.mesh); d.mesh.geometry.dispose(); d.mesh.material.dispose(); });
+    if (R.snd) { try { R.snd.o1.stop(); R.snd.o2.stop(); R.snd.ac.close(); } catch (err) { /* already closed */ } }
+    view.run = null;
+    view.report = R.report; view.showCauses = false;
+    var m = D.mentor || {};
+    say(R.report.symptoms.length ? m.rough : m.clean);
+    if (host) refresh();
+  }
+  function runFrame(now) {
+    var R = view.run, t = (now - R.t0) / 1000, k = R.kinds, rough = !!(k.air || k.misfire), running = t > 1.4, rpm, status;
+    if (!running) { rpm = 190 + 30 * Math.sin(now / 45); status = 'Cranking…'; }
+    else if (t < 2.6) { rpm = 300 + (t - 1.4) / 1.2 * 1200; status = 'It fires.'; }
+    else {
+      var idle = 660 + (rough ? 170 * Math.sin(now / 240) + 60 * Math.sin(now / 67) : 8 * Math.sin(now / 300));
+      rpm = t < 5 ? 1500 - (1500 - idle) * Math.min(1, (t - 2.6) / 1.6) : idle;
+      status = t < 5 ? 'Settling to idle. Watch the oil pressure.' : 'Warming up, fast-forward.';
+    }
+    var oil = running ? Math.min(42, (t - 1.4) * 30) : Math.min(6, t * 4);
+    var temp = 70 + Math.max(0, Math.min(1, (t - 3) / 6.5)) * ((k.coolant ? 246 : 195) - 70);
+    R.amp = !running ? 0.03 : k.mech ? 0.24 : rough ? 0.14 : 0.045;
+    // the engine shakes on its cradle
+    D.modelParts.forEach(function (p) {
+      if (sceneOf(p) !== 'bench' || p.id === 'e-cradle' || S.off[p.id] || view.scene !== 'bench') return;
+      S.groups[p.id].position.y += Math.sin(now * 0.11) * R.amp;
+      S.groups[p.id].position.z += Math.cos(now * 0.07) * R.amp * 0.6;
+    });
+    R.drips.forEach(function (d) {
+      var ph = ((now / 1000) * (d.kind === 'exhaust' ? 2.2 : 0.9) + d.phase) % 1;
+      d.mesh.visible = running && view.scene === 'bench';
+      if (d.kind === 'exhaust') {
+        var sc = 0.5 + ph * 2.4;
+        d.mesh.scale.set(sc, sc, sc);
+        d.mesh.material.opacity = 0.5 * (1 - ph);
+        d.mesh.position.copy(d.at).addScaledVector(d.dir, ph * 3.5);
+      } else d.mesh.position.set(d.at.x, d.at.y - ph * ph * d.fall, d.at.z);
+    });
+    if (R.snd) {
+      var f = rpm / 60 * 4, at = R.snd.ac.currentTime;
+      R.snd.o1.frequency.setTargetAtTime(f, at, 0.03);
+      R.snd.o2.frequency.setTargetAtTime(f / 2, at, 0.03);
+      R.snd.out.gain.setTargetAtTime(running ? 0.12 * (rough ? 0.7 + 0.3 * Math.sin(now / 90) : 1) : 0.05 * (0.6 + 0.4 * Math.sin(now / 45)), at, 0.03);
+    }
+    if (host) {
+      var put = function (key, value, cls) { var el = host.querySelector('[data-g=' + key + ']'); if (el) { el.textContent = value; if (cls != null) el.className = cls; } };
+      put('rpm', Math.round(rpm / 10) * 10);
+      put('oil', Math.round(oil));
+      put('temp', Math.round(temp), temp > 230 ? 'v hot' : 'v');
+      put('lamp', 'CHECK ENGINE', 'lamp' + (running && t > 3 && (k.sensor || k.misfire || k.air) ? ' on' : ''));
+      put('status', status);
+    }
+    if (t > 10) endRun();
+  }
+  function runHtml() {
+    if (!view.run) return '';
+    return '<div class="card v3d-gauges"><div class="g3"><div><span class="k">RPM</span><span class="v" data-g="rpm">0</span></div>' +
+      '<div><span class="k">Oil psi</span><span class="v" data-g="oil">0</span></div><div><span class="k">Coolant &deg;F</span><span class="v" data-g="temp">70</span></div>' +
+      '<div class="lamp" data-g="lamp">CHECK ENGINE</div></div><p data-g="status" role="status"></p>' +
+      '<div class="actions"><button type="button" data-v="stoprun">Shut it off</button></div></div>';
   }
 
   function showToast() {
@@ -703,7 +886,9 @@ window.ShadetreeView = (function () {
     host.querySelector('.v3d-job').innerHTML = view.group ? groupCard(snap) : '';
     host.querySelector('.v3d-tray').innerHTML = trayHtml();
     host.querySelector('.v3d-reportwrap').innerHTML = reportHtml(snap);
+    host.querySelector('.v3d-run').innerHTML = runHtml();
     showToast();
+    showMentor();
     paint();
   }
 
@@ -721,11 +906,26 @@ window.ShadetreeView = (function () {
     else if (act === 'hide' && part) view.hidden[part.id] = !view.hidden[part.id];
     else if (act === 'lift' && part) { if (liftOff(part, snap, false)) toast('The ' + lower(part.name) + ' is off and set aside.', 'ok'); api.refreshTabs(); }
     else if (act === 'refit' && part) { if (refit(part, snap)) toast('The ' + lower(part.name) + ' is back in place. Bolt it down.', 'ok'); }
-    else if (act === 'repair') { var r = id.split('/'); api.repair(r[0], r[1], Number(r[2])); toast('Repaired. New bolt ready to go in.', 'ok'); api.refreshTabs(); }
+    else if (act === 'repair') {
+      var r = id.split('/'), bill = api.repair(r[0], r[1], Number(r[2]));
+      if (bill) { toast(bill.how + '. ' + clock(bill.minutes) + ' and $' + bill.cost + '. New bolt ready to go in.', 'ok'); sayOnce('repair', (D.mentor || {}).repair); }
+      api.refreshTabs();
+    }
+    else if (act === 'gasket' && part && part.gasket) {
+      api.newGasket(part.id); api.spend(part.gasket.minutes, part.gasket.cost);
+      toast('New ' + part.gasket.name + ' in place.', 'ok'); api.refreshTabs();
+    }
+    else if (act === 'action' && part) {
+      var todo = (part.actions || []).filter(function (x) { return x.id === id; })[0];
+      if (todo && todo.wrong && snap.level === 'apprentice') toast(todo.wrong, 'bad');
+      else if (todo) { api.setFlags(todo.set); api.spend(todo.minutes || 0, todo.cost || 0); toast(todo.text, 'ok'); api.refreshTabs(); }
+    }
+    else if (act === 'wait') { api.spend(E.SOAK_MINUTES, 0); toast('Fifteen minutes later.', 'ok'); }
+    else if (act === 'stoprun') { endRun(); return; }
     else if (act === 'tool') view.tool.type = id;
     else if (act === 'socket') view.tool.socket = id;
     else if (act === 'unit') view.tool.unit = id;
-    else if (act === 'fire') { view.report = E.testRun(snap.ctx, D, snap.st); view.showCauses = false; api.set('tested', true); api.refreshTabs(); }
+    else if (act === 'fire') { startRun(snap); api.refreshTabs(); }
     else if (act === 'causes') view.showCauses = true;
     else if (act === 'closereport') view.report = null;
     else if (act === 'reset') { view.pulled = {}; view.hidden = {}; view.explode = 0; delete view.cams[view.scene]; applyCamera(); }
@@ -740,6 +940,8 @@ window.ShadetreeView = (function () {
     else if (act === 'ghost') { view.seeThrough = e.target.checked; paint(); }
     else if (act === 'setting') view.tool.setting = e.target.value === '' ? 0 : Number(e.target.value);
     else if (act === 'smart') api.set('smart', e.target.checked);
+    else if (act === 'ext') view.tool.ext = e.target.checked;
+    else if (act === 'sound') view.sound = e.target.checked;
     else if (act === 'level') { api.set('level', e.target.value); api.refreshTabs(); refresh(); }
   }
 
@@ -754,7 +956,7 @@ window.ShadetreeView = (function () {
       el.innerHTML = '<div class="card">This browser could not start 3D graphics (WebGL). Try another browser or turn on hardware acceleration.</div>';
       return;
     }
-    el.innerHTML = '<div class="v3d"><div class="v3d-canvas"></div><div class="v3d-left"><div class="v3d-tools"></div><div class="v3d-job"></div></div>' +
+    el.innerHTML = '<div class="v3d"><div class="v3d-canvas"></div><div class="v3d-left"><div class="v3d-tools"></div><div class="v3d-job"></div></div><div class="v3d-mentor" aria-live="polite"></div><div class="v3d-run"></div>' +
       '<div class="v3d-panel"></div><div class="v3d-tray"></div><div class="v3d-toast" role="status"></div><div class="v3d-reportwrap"></div>' +
       '<div class="v3d-note">Schematic only: shapes and positions are approximate. Drag to orbit, scroll to zoom, right-drag to pan.</div></div>';
     el.querySelector('.v3d-canvas').appendChild(S.renderer.domElement);
@@ -766,7 +968,7 @@ window.ShadetreeView = (function () {
     if (!running) { running = true; tick(); }
   }
 
-  function unmount() { running = false; host = null; }
+  function unmount() { if (view.run) endRun(); running = false; host = null; }
 
   return { mount: mount, unmount: unmount, view: view, _scene: function () { return S; },
     setScene: function (n) { setScene(n); refresh(); }, openGroup: focusGroup,

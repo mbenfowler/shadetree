@@ -164,7 +164,7 @@
   //   dmg  null | 'rounded' | 'snapped' | 'stripped' | 'crossed'
   var SOCKETS = [
     { id: '8', mm: 8, label: '8 mm' }, { id: '10', mm: 10, label: '10 mm' }, { id: '13', mm: 13, label: '13 mm' },
-    { id: '15', mm: 15, label: '15 mm' }, { id: 'plug', mm: 16, label: '5/8" plug' }, { id: '18', mm: 18, label: '18 mm' },
+    { id: '15', mm: 15, label: '15 mm' }, { id: 'plug', mm: 16, label: '5/8" plug' }, { id: '18', mm: 18, label: '18 mm' }, { id: '19', mm: 19, label: '19 mm' },
     { id: '22', mm: 22, label: '22 mm deep' }, { id: '27', mm: 27, label: '27 mm sensor' }
   ];
   function socketById(id) { return SOCKETS.filter(function (s) { return s.id === id; })[0] || null; }
@@ -172,11 +172,11 @@
 
   function newBolts(group, asFound) {
     var a = [];
-    for (var i = 0; i < group.qty; i++) a.push({ s: asFound ? 'found' : 'out', log: [], k: [], oil: false, hand: false, dmg: null });
+    for (var i = 0; i < group.qty; i++) a.push({ s: asFound ? 'found' : 'out', log: [], k: [], oil: false, oilAt: 0, heat: false, prep: false, hand: false, dmg: null });
     return a;
   }
   function validBolts(group, bolts) { return !!bolts && bolts.length === group.qty; }
-  function copyBolts(bolts) { return bolts.map(function (b) { return { s: b.s, log: b.log.slice(), k: b.k.slice(), oil: b.oil, hand: b.hand, dmg: b.dmg }; }); }
+  function copyBolts(bolts) { return bolts.map(function (b) { return { s: b.s, log: b.log.slice(), k: b.k.slice(), oil: !!b.oil, oilAt: b.oilAt || 0, heat: !!b.heat, prep: !!b.prep, hand: !!b.hand, dmg: b.dmg || null }; }); }
 
   function hasSpec(group) { return !!group.torque && (group.torque.value != null || !!group.torque.stages); }
   function specFor(group, pass) {
@@ -208,6 +208,13 @@
     return { n: n, total: group.qty * passes };
   }
 
+  // Game values, not shop rates: how long each action takes, and what a repair costs in minutes and dollars.
+  var BREAKER_AT = 50;   // lb-ft: above this a ratchet will not undo it
+  var MINUTES = { hand: 0.5, ratchet: 0.75, breaker: 0.75, torque: 1, oil: 0.25, heat: 2, locker: 0.25 };
+  var SOAK_MINUTES = 15;
+  var REPAIR = { snapped: { minutes: 90, cost: 25, how: 'Drilled out and extracted' }, rounded: { minutes: 30, cost: 10, how: 'Hammered an extractor socket on' },
+    stripped: { minutes: 60, cost: 30, how: 'Drilled and fitted a thread insert' }, crossed: { minutes: 45, cost: 20, how: 'Chased the threads and fitted a new one' } };
+
   // One action on one bolt.
   //   tool  { type: 'hand' | 'ratchet' | 'torque' | 'oil', socket: id, setting: number, unit: 'lb-ft' | 'in-lb' }
   //   opts  { strict: the mentor stops mistakes before they happen, seized: [bolt indexes that will not move dry] }
@@ -216,13 +223,25 @@
     opts = opts || {};
     bolts = copyBolts(bolts);
     var b = bolts[i], strict = !!opts.strict;
-    function res(ok, kind, text, anim) { return { ok: ok, bolts: bolts, kind: kind, text: text, anim: anim || (ok ? null : 'deny') }; }
+    function res(ok, kind, text, anim) {
+      return { ok: ok, bolts: bolts, kind: kind, text: text, anim: anim || (ok ? null : 'deny'), minutes: (MINUTES[tool.type] || 0.5) * (kind === 'bad' ? 0.3 : 1) };
+    }
     function refuse(text) { return res(false, 'bad', text); }
 
     if (b.dmg === 'snapped') return refuse('This bolt has snapped off in the hole. It needs a repair before anything else.');
     if (tool.type === 'oil') {
-      b.oil = true;
-      return res(true, 'ok', 'Soaked.', 'oil');
+      b.oil = true; b.oilAt = opts.now || 0;
+      return res(true, 'ok', 'Soaked. It needs about fifteen minutes to creep in.', 'oil');
+    }
+    if (tool.type === 'heat') {
+      if (!opts.heatOk) return refuse('Not here. There is plastic and wiring right beside it.');
+      b.heat = true;
+      return res(true, 'ok', 'Dull red. It will move now.', 'heat');
+    }
+    if (tool.type === 'locker') {
+      if (b.s !== 'out') return refuse('Take the bolt out first. Thread locker goes on the threads.');
+      b.prep = true;
+      return res(true, 'ok', 'A stripe of thread locker on the threads.', 'oil');
     }
     if (tool.type === 'hand') {
       if (b.s !== 'out') return refuse('Too tight to turn by hand.');
@@ -231,7 +250,8 @@
       return res(true, 'ok', 'Started by hand. It turns freely.', 'hand');
     }
 
-    // ratchet and torque wrench need a socket that fits
+    // ratchet and torque wrench need to reach the fastener, with a socket that fits
+    if (opts.reach && !tool.ext) return refuse('The socket will not reach down to it. Fit an extension.');
     if (group.socket) {
       var want = socketById(group.socket), got = socketById(tool.socket);
       if (!got) return refuse('Pick a socket first.');
@@ -244,20 +264,27 @@
     }
     if (b.dmg === 'rounded') return refuse('The head is rounded. Nothing grips it. It needs a repair.');
 
-    if (tool.type === 'ratchet') {
+    if (tool.type === 'ratchet' || tool.type === 'breaker') {
       if (b.s !== 'out') {                       // loosen and remove
-        if ((opts.seized || []).indexOf(i) !== -1 && !b.oil) {
-          if (strict) return refuse('It is not moving. Soak it with penetrating oil before you lean on it.');
+        var last = b.log.length && group.torque ? convert(Math.max.apply(null, b.log), group.torque.unit, 'lb-ft') : 0;
+        if (tool.type === 'ratchet' && (last >= BREAKER_AT || (opts.tight && b.s === 'found'))) return refuse('It will not budge on the ratchet. Use the breaker bar.');
+        var soaked = b.oil && ((opts.now || 0) - (b.oilAt || 0) >= SOAK_MINUTES || opts.now == null);
+        if ((opts.seized || []).indexOf(i) !== -1 && !soaked && !b.heat) {
+          if (strict) {
+            return refuse(b.oil ? 'Give the oil time to work. About ' + Math.ceil(SOAK_MINUTES - ((opts.now || 0) - b.oilAt)) + ' more minutes.' :
+              'It is not moving. Soak it with penetrating oil before you lean on it.');
+          }
           b.dmg = 'snapped'; b.s = 'out'; b.log = []; b.k = [];
           return res(false, 'damage', 'It let go with a crack. The bolt snapped off in the head.', 'deny');
         }
-        b.s = 'out'; b.log = []; b.k = []; b.hand = false; b.dmg = null;
+        b.s = 'out'; b.log = []; b.k = []; b.hand = false; b.dmg = null; b.prep = false;
         return res(true, 'ok', 'Out.', 'loosen');
       }
     }
     if (b.dmg) return refuse('The threads are damaged. It needs a repair.');
 
     // from here on the bolt is being run in or tightened
+    if (b.s === 'out' && group.prep && !b.prep && strict) return refuse('These need thread locker on the threads before they go in.');
     if (b.s === 'out' && group.handStart && !b.hand) {
       if (strict) return refuse('Start this one by hand first. Driving it in with a tool is how threads get crossed.');
       b.dmg = 'crossed'; b.s = 'in';
@@ -266,6 +293,11 @@
     if (tool.type === 'ratchet') {
       b.s = 'in'; b.log = []; b.k = [];
       return res(true, 'ok', 'Snug. Not torqued yet.', 'turn');
+    }
+    if (tool.type === 'breaker') {
+      if (strict) return refuse('A breaker bar is for undoing. You cannot feel what it is doing to the threads.');
+      b.s = 'in'; b.log = hasSpec(group) ? [finalSpec(group) * 1.4] : []; b.k = b.log.length ? [0] : [];
+      return res(true, 'ok', 'Tight. Very tight.', 'turn');
     }
 
     // torque wrench
@@ -298,7 +330,7 @@
     if (!validBolts(group, bolts)) bolts = newBolts(group, false);
     var b = bolts[i], start = bolts;
     if (b.s === 'found') { start = copyBolts(bolts); start.forEach(function (x) { if (x.s === 'found') { x.s = 'out'; } }); }
-    if (group.handStart) { start = copyBolts(start); start[i].hand = true; }
+    if (group.handStart || group.prep) { start = copyBolts(start); if (group.handStart) start[i].hand = true; if (group.prep) start[i].prep = true; }
     var pass = passCount(start[i]);
     var tool = { type: 'torque', socket: group.socket, setting: specFor(group, pass) || 1, unit: group.torque ? group.torque.unit : 'lb-ft' };
     var r = actOnBolt(group, start, i, tool, { strict: true });
@@ -315,6 +347,7 @@
       if (b.dmg) return add(b.dmg);
       if (b.s === 'found') return;
       if (b.s !== 'in') return add('missing');
+      if (group.prep && !b.prep) add('noprep');
       if (!b.log.length) return add('snug');
       if (b.log.length < passes) add('skipped');
       if (fin != null) {
@@ -344,7 +377,7 @@
   var FAULT_TEXT = {
     rounded: 'rounded head', snapped: 'snapped off in the hole', stripped: 'stripped threads', crossed: 'cross-threaded',
     missing: 'not fitted', snug: 'run in but never torqued', skipped: 'missed a torque pass', loose: 'under-torqued', over: 'over-torqued',
-    sequence: 'tightened in the wrong order'
+    sequence: 'tightened in the wrong order', noprep: 'fitted without thread locker'
   };
   function faultText(f) {
     return f.type === 'sequence' ? FAULT_TEXT.sequence : f.n + ' ' + FAULT_TEXT[f.type];
@@ -353,15 +386,16 @@
   // Repair a damaged bolt: extracted, thread repaired, new bolt ready to go in.
   function repairBolt(bolts, i) {
     bolts = copyBolts(bolts);
-    bolts[i] = { s: 'out', log: [], k: [], oil: false, hand: false, dmg: null };
+    bolts[i] = newBolts({ qty: 1 }, false)[0];
     return bolts;
   }
 
   // ---------- parts held on by bolts ----------
   // Looks up where a fastener group lives on the 3D model: { part, spec } or null.
-  function boltHost(data, stepId, groupId) {
+  function boltHost(data, stepId, groupId, ctx) {
     var found = null;
     (data.modelParts || []).forEach(function (p) {
+      if (ctx && !matches(p.when, ctx)) return;
       (p.bolts || []).forEach(function (b) { if (b.step === stepId && b.group === groupId) found = { part: p, spec: b }; });
     });
     return found;
@@ -389,6 +423,39 @@
     return { ok: true, held: 0, reason: '' };
   }
 
+  // The physical state of the bench as plain values, for conditions in the data files:
+  //   flag.<name>  things done by hand (ports taped, oil inspected, seal fitted)
+  //   off.<part> / wasOff.<part>   set aside now / has been off at some point
+  //   out.<step>/<group>   every fastener in the group is out      dmg.<step>/<group>   how many are damaged
+  //   gasket.<part>   'used' once disturbed, 'new' once replaced
+  function physCtx(state) {
+    var p = state.phys || {}, out = {}, dmg = {};
+    Object.keys(state.bolts || {}).forEach(function (sid) {
+      Object.keys(state.bolts[sid]).forEach(function (gid) {
+        var rec = state.bolts[sid][gid];
+        out[sid + '/' + gid] = rec.every(function (b) { return b.s === 'out'; });
+        dmg[sid + '/' + gid] = rec.filter(function (b) { return b.dmg; }).length;
+      });
+    });
+    return { flag: p.flags || {}, off: p.off || {}, wasOff: p.wasOff || {}, gasket: p.gasket || {}, out: out, dmg: dmg };
+  }
+
+  // Faults that are not about bolts: reused gaskets, tape left in the ports, a seal fitted wrong.
+  // Returns [{ part, where, text, leak, kind, step }].
+  function jointFaults(ctx, data, state) {
+    var pc = physCtx(state), list = [];
+    (data.modelParts || []).forEach(function (part) {
+      if (part.scene !== 'bench' || !matches(part.when, ctx)) return;
+      if (part.gasket && !pc.off[part.id] && pc.gasket[part.id] === 'used' && !part.gasket.reusable) {
+        list.push({ part: part.id, where: part.name, text: 'old ' + part.gasket.name + ' reused', leak: part.gasket.leak, kind: part.gasket.kind, step: [].concat(part.installedBy || [])[0] });
+      }
+      (part.faults || []).forEach(function (f) {
+        if (matches(f.when, pc)) list.push({ part: part.id, where: part.name, text: f.text, leak: f.leak, kind: f.kind, step: f.step });
+      });
+    });
+    return list;
+  }
+
   function checkResult(check, value) {
     if (check.type === 'confirm') return value === true ? 'pass' : 'pending';
     if (value === undefined || value === null || value === '' || isNaN(Number(value))) return 'pending';
@@ -400,11 +467,13 @@
 
   function stepStatus(step, state) {
     var done = state.done || {}, fs = (state.bolts || {})[step.id] || {}, cs = (state.checks || {})[step.id] || {};
-    var wasOff = (state.phys || {}).wasOff || {};
+    var pc = null;
     var missing = step.requires.filter(function (id) { return !done[id]; });
     var fastenersOk = step.fasteners.every(function (g) { return groupComplete(g, fs[g.id]); });
     var results = step.checks.map(function (c) {
-      return c.type === 'off' ? (wasOff[c.part] ? 'pass' : 'pending') : checkResult(c, cs[c.id]);
+      if (c.type !== 'phys') return checkResult(c, cs[c.id]);
+      pc = pc || physCtx(state);
+      return matches(c.needs, pc) ? 'pass' : 'pending';
     });
     var failed = results.indexOf('fail') !== -1;
     var checksOk = results.every(function (r) { return r === 'pass'; });
@@ -503,6 +572,10 @@
         if (faults.length) issues.push({ level: 'error', where: g.name, text: faults.map(faultText).join(', ') + '. Step: ' + s.title });
       });
     });
+    jointFaults(ctx, data, state).forEach(function (f) {
+      if (master ? !state.tested : (f.step && !(state.done || {})[f.step])) return;
+      issues.push({ level: 'error', where: f.where, text: f.text.charAt(0).toUpperCase() + f.text.slice(1) + '.' });
+    });
     if (state.repairs) issues.push({ level: 'warning', where: 'Repairs', text: state.repairs + ' damaged fastener' + (state.repairs === 1 ? '' : 's') + ' drilled out or re-threaded so far. Each one is time and money.' });
     return issues;
   }
@@ -521,10 +594,13 @@
         var bolts = boltsFor(state, spec.step, g, spec.asFound);
         if (!spec.asFound && bolts.every(function (b) { return b.s === 'out' && !b.dmg; })) { blockers.push(g.name + ': not fitted yet.'); return; }
         var faults = evaluateGroup(g, bolts);
-        if (faults.length) symptoms.push({ where: g.name, text: spec.leak || 'This joint will not hold.', causes: faults.map(faultText) });
+        if (faults.length) symptoms.push({ where: g.name, text: spec.leak || 'This joint will not hold.', causes: faults.map(faultText), kind: spec.kind || 'mech', part: part.id, group: spec.step + '/' + spec.group });
       });
     });
-    return { blockers: blockers, symptoms: symptoms };
+    jointFaults(ctx, data, state).forEach(function (f) {
+      symptoms.push({ where: f.where, text: f.leak, causes: [f.text], kind: f.kind || 'oil', part: f.part, group: null });
+    });
+    return { blockers: blockers, symptoms: symptoms, complete: !blockers.length };
   }
 
   // ---------- how much of the data still needs a human check ----------
@@ -562,6 +638,7 @@
     activeSteps: activeSteps, passesFor: passesFor, torqueOrder: torqueOrder,
     SOCKETS: SOCKETS, socketById: socketById, convert: convert, newBolts: newBolts, boltsFor: boltsFor, hasSpec: hasSpec, specFor: specFor,
     passCount: passCount, boltDone: boltDone, currentPass: currentPass, nextInOrder: nextInOrder, groupProgress: groupProgress,
+    BREAKER_AT: BREAKER_AT, MINUTES: MINUTES, SOAK_MINUTES: SOAK_MINUTES, REPAIR: REPAIR, physCtx: physCtx, jointFaults: jointFaults,
     actOnBolt: actOnBolt, evaluateGroup: evaluateGroup, faultText: faultText, repairBolt: repairBolt, boltHost: boltHost, canLift: canLift, testRun: testRun,
     applyTorque: applyTorque, groupComplete: groupComplete, checkResult: checkResult, stepStatus: stepStatus,
     evaluateWear: evaluateWear, buildBom: buildBom, projectIssues: projectIssues, dataAudit: dataAudit

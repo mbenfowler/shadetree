@@ -23,26 +23,37 @@
 
   // Drivetrain positions depend on the transmission, so build them from the lengths.
   // Engine rear face sits at x = 27. Everything behind it is measured back from there.
-  function driveline(prefix, name, bellLen, caseLen, adapterLen, when, installTrans, installCase, isAuto) {
+  function row(o, d, n, count) { return { o: o, d: d, n: n, count: count }; }
+  // fast: the fastener groups for a driveline that gets bolted in: { bell: [step, group], conv: [step, group] | null, tcase: [step, group] }
+  function driveline(prefix, name, bellLen, caseLen, adapterLen, when, installTrans, installCase, isAuto, fast) {
     var bellFront = 27, bellRear = 27 - bellLen, caseRear = bellRear - caseLen, tcFront = caseRear - adapterLen, tcRear = tcFront - 13;
     var transShapes = [cyl([(bellFront + bellRear) / 2, 26, 0], 8.5, bellLen, 'x', C.alu, 5.5),
       box([(bellRear + caseRear) / 2, 26, 0], [caseLen, 9, 9], C.trans)];
     if (isAuto) transShapes.push(box([(bellRear + caseRear) / 2, 20.6, 0], [caseLen - 4, 1.8, 10], C.frame));
     if (adapterLen) transShapes.push(cyl([caseRear - adapterLen / 2, 26, 0], 4.5, adapterLen, 'x', C.alu));
+    var tb = null, cb = null, sb = null;
+    if (fast) {
+      tb = [{ step: fast.bell[0], group: fast.bell[1], place: [{ c: [bellFront - 0.4, 26, 0], r: 8.9, n: [-1, 0, 0], count: 6 }] }];
+      if (fast.conv) tb.push({ step: fast.conv[0], group: fast.conv[1], place: [row([25, 17.3, -2], [0, 0, 2], [0, -1, 0], 3)] });
+      cb = [{ step: fast.tcase[0], group: fast.tcase[1], place: [{ c: [tcFront + 0.1, 26, 0], r: 5.4, n: [1, 0, 0], count: 6 }] }];
+      sb = [{ step: 'e5', group: 'straps', place: [row([tcRear - 2.9, 23.7, -1.2], [0, 0, 2.4], [0, -1, 0], 2), row([tcRear - 1.5, 23.7, -1.2], [0, 0, 2.4], [0, -1, 0], 2),
+        row([-39.6, 13.9, -1.2], [0, 0, 2.4], [0, -1, 0], 2), row([-38.3, 13.9, -1.2], [0, 0, 2.4], [0, -1, 0], 2)] }];
+    }
+    var ready = !!fast;
     return {
-      trans: { id: prefix + 'trans', name: name, system: 'Drivetrain', when: when, installedBy: installTrans, pull: [0, -4, 45], shapes: transShapes },
-      tcase: { id: prefix + 'tcase', name: 'Transfer case', system: 'Drivetrain', when: when, installedBy: installCase, pull: [-10, -4, 45],
+      trans: { id: prefix + 'trans', name: name, system: 'Drivetrain', when: when, installedBy: installTrans, showWhenReady: ready, bolts: tb, pull: [0, -4, 45], shapes: transShapes },
+      tcase: { id: prefix + 'tcase', name: 'Transfer case', system: 'Drivetrain', when: when, installedBy: installCase, showWhenReady: ready, bolts: cb, pull: [-10, -4, 45],
         shapes: [box([(tcFront + tcRear) / 2, 24.5, -2.5], [13, 10, 13], C.alu), cyl([tcRear - 1.5, 26, 0], 2.2, 3, 'x', C.trans)] },
-      rear: { id: prefix + 'rshaft', name: 'Rear driveshaft', system: 'Driveline', when: when, installedBy: 'e5', pull: [0, -8, 40],
+      rear: { id: prefix + 'rshaft', name: 'Rear driveshaft', system: 'Driveline', when: when, installedBy: 'e5', showWhenReady: ready, bolts: sb, pull: [0, -8, 40],
         shapes: [tube([tcRear - 3, 26, 0], [-37, 16.5, 0], 1.4, C.shaft)] },
-      front: { id: prefix + 'fshaft', name: 'Front driveshaft', system: 'Driveline', when: when, installedBy: 'e5', pull: [0, -8, -40],
+      front: { id: prefix + 'fshaft', name: 'Front driveshaft', system: 'Driveline', when: when, installedBy: 'e5', showWhenReady: ready, pull: [0, -8, -40],
         shapes: [tube([tcFront, 22, -7.5], [38, 16.5, -8], 1.2, C.shaft)] }
     };
   }
 
   var stockLine = driveline('s-', 'Five-speed manual gearbox', 7, 16.5, 0, null, null, null, false);
-  var autoLine = driveline('a-', 'Four-speed automatic', 7, 20, 3, AUTO, 'e1', 'e3', true);
-  var manLine = driveline('m-', 'Five-speed manual with adapter bellhousing', 8, 16.5, 0, MANUAL, 'e1m', 'e3m', false);
+  var autoLine = driveline('a-', 'Four-speed automatic', 7, 20, 3, AUTO, 'e1', 'e3', true, { bell: ['e1', 'bell'], conv: ['e1', 'conv'], tcase: ['e3', 'tcase'] });
+  var manLine = driveline('m-', 'Five-speed manual with adapter bellhousing', 8, 16.5, 0, MANUAL, 'e1m', 'e3m', false, { bell: ['e1m', 'bellm'], tcase: ['e3m', 'tcasem'] });
 
   function describe(part, extra) { return Object.assign(part, extra); }
 
@@ -71,8 +82,10 @@
     { id: 'battery', name: 'Battery', system: 'Electrical', stock: true, pull: [0, 20, 0], steps: ['c1', 'f4'], rules: ['harness'],
       about: 'Disconnected first, negative cable first. New ground straps run from here to the engine and frame.',
       shapes: [box([30, 44, 18], [9, 7, 7], C.elec)] },
-    { id: 'skid', name: 'Skid plate and transmission mount', system: 'Drivetrain', stock: true, removedBy: 'c8', installedBy: 'e4', pull: [0, -12, 0], steps: ['c8', 'e4'],
-      about: 'Carries the back of the transmission. It comes off to drop the drivetrain and has to be modified for the new mount position.',
+    { id: 'skid', name: 'Skid plate and transmission mount', system: 'Drivetrain', stock: true, removedBy: 'c8', installedBy: 'e4', showWhenReady: true, pull: [0, -14, 0], steps: ['c8', 'e4'],
+      about: 'Carries the back of the transmission. Six bolts into threaded inserts in the frame, and the inserts seize. It comes off to drop the drivetrain and has to be modified for the new mount position.',
+      bolts: [{ step: 'e4', group: 'skid', asFound: true, seized: [0, 3], heatOk: true, tight: true,
+        place: [row([-11, 16.7, -13.5], [14, 0, 0], [0, -1, 0], 3), row([-11, 16.7, 13.5], [14, 0, 0], [0, -1, 0], 3)] }],
       shapes: [box([3, 17.2, 0], [38, 1, 30], C.frame)] },
 
     // ---------- body ----------
@@ -111,13 +124,15 @@
       about: 'Runs forward along the driver side, beside the oil pan.' }),
 
     // ---------- swap parts that go in ----------
-    { id: 'v8', name: '5.3L V8', system: 'Engine', installedBy: 'e2', pull: [25, 45, 0],
+    { id: 'v8', name: '5.3L V8', system: 'Engine', installedBy: ['e1', 'e1m', 'e2'], showWhenReady: true, pull: [25, 45, 0],
       steps: ['b1', 'b4', 'b5', 'b7', 'b8', 'b9', 'b10', 'b12', 'd1', 'e2', 'g3'], rules: ['mounts', 'oil-pan', 'hood', 'steering-shaft'],
       about: 'Shorter than the six but twice as wide. The deep rear of the oil pan, the tall intake and the driver-side manifold are the three clearances to check.',
       shapes: [box([37, 27, 0], [20, 10, 10], C.v8), box([37, 33.5, 6.5], [20, 10, 7], C.v8, [45, 0, 0]), box([37, 33.5, -6.5], [20, 10, 7], C.v8, [-45, 0, 0]),
         box([37, 40.5, 0], [19, 7, 11], C.frame), box([32, 18, 0], [10, 8, 9], C.frame), box([42, 20.5, 0], [10, 3, 9], C.frame),
         box([49.5, 31, 0], [5, 17, 19], C.alu), box([37, 28.5, 12], [18, 3, 1.5], C.exh), box([37, 28.5, -12], [18, 3, 1.5], C.exh)] },
-    { id: 'n-mounts', name: 'Swap engine mounts', system: 'Mounts', installedBy: 'd2', pull: [0, -10, 0], steps: ['b12', 'd1', 'd2'], rules: ['mounts'],
+    { id: 'n-mounts', name: 'Swap engine mounts', system: 'Mounts', installedBy: 'd2', showWhenReady: true, pull: [0, -10, 0], steps: ['b12', 'd1', 'd2', 'e2'], rules: ['mounts'],
+      bolts: [{ step: 'd2', group: 'frame', place: [row([35.5, 27.55, -15], [3, 0, 0], [0, 1, 0], 2), row([35.5, 27.55, 15], [3, 0, 0], [0, 1, 0], 2)] },
+        { step: 'e2', group: 'mounts', place: [row([39.05, 25.5, -11], [0, 0, 0], [1, 0, 0], 1), row([39.05, 25.5, 11], [0, 0, 0], [1, 0, 0], 1)] }],
       about: 'Plates on the block and brackets on the frame. Where these go decides every other clearance, so they are tacked first and welded last.',
       shapes: [box([37, 25.5, 9.5], [4, 4, 8], C.shaft), box([37, 25.5, -9.5], [4, 4, 8], C.shaft)] },
     { id: 'n-rad', name: 'Swap radiator and electric fan', system: 'Cooling', installedBy: 'f1', pull: [0, 30, 0], steps: ['f1'], rules: ['radiator', 'fan'],

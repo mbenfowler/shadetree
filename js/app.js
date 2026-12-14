@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var E = window.Shadetree, D = window.SwapData;
-  var KEY = 'shadetree.v2';
+  var KEY = 'shadetree.v3';
   var TABS = [['garage', 'Garage'], ['vehicle', 'Vehicle'], ['compat', 'Compatibility'], ['plan', 'Plan'], ['parts', 'Parts'],
     ['wear', 'Reuse or replace'], ['issues', 'Issues'], ['data', 'Data check']];
 
@@ -10,18 +10,20 @@
   // level: how much the mentor helps. apprentice = stops mistakes, journeyman = reports them when a step is ticked off, master = silent until a test run.
   function fresh() {
     return { profile: clone(D.defaultProfile), done: {}, bolts: {}, checks: {}, bom: {}, wear: {},
-      phys: { off: {}, wasOff: {} }, level: 'journeyman', smart: true, repairs: 0, tested: false };
+      phys: { off: {}, wasOff: {}, flags: {}, gasket: {}, fresh: {} }, level: 'journeyman', smart: true, repairs: 0, tested: false, clock: 0, spent: 0 };
+  }
+  // Turn saved or imported data back into a full project, or null if it is not one.
+  function adopt(s) {
+    if (!(s && s.profile && s.profile.vehicle && s.profile.donor && s.profile.build)) return null;
+    var f = fresh();
+    s = Object.assign({}, f, s);
+    s.phys = Object.assign({}, f.phys, s.phys);
+    ['done', 'bolts', 'checks', 'bom', 'wear'].forEach(function (k) { if (!s[k] || typeof s[k] !== 'object') s[k] = {}; });
+    s.clock = Number(s.clock) || 0; s.spent = Number(s.spent) || 0; s.repairs = Number(s.repairs) || 0;
+    return s;
   }
   function load() {
-    try {
-      var s = JSON.parse(localStorage.getItem(KEY));
-      if (s && s.profile && s.profile.vehicle && s.profile.donor && s.profile.build) {
-        s = Object.assign(fresh(), s);
-        s.phys = Object.assign({ off: {}, wasOff: {} }, s.phys);
-        return s;
-      }
-    } catch (e) { /* fall through to a fresh project */ }
-    return fresh();
+    try { return adopt(JSON.parse(localStorage.getItem(KEY))) || fresh(); } catch (e) { return fresh(); }
   }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ } }
 
@@ -81,7 +83,11 @@
       '<h2>Build choices</h2><div class="card"><div class="grid">' +
       field('Transmission', 'build.transmission', 'select', transOptions()) +
       field('Gauges', 'build.gauges', 'select', D.labels.gauges) +
-      '</div></div>';
+      '</div></div>' +
+      '<h2>Project file</h2><div class="card"><p>Your project and progress are kept in this browser. Save a copy to a file to back it up or send it to someone else.</p>' +
+      '<div class="actions"><button type="button" class="primary" data-act="export">Save project to a file</button>' +
+      '<label class="filebtn">Load a project file <input type="file" id="importfile" accept=".json,application/json"></label>' +
+      '<span class="why" id="importmsg">' + esc(ui.importMsg || '') + '</span></div></div>';
   }
 
   // ---------- compatibility ----------
@@ -157,7 +163,7 @@
   }
 
   function renderFastener(step, g) {
-    var where = E.boltHost(D, step.id, g.id);
+    var where = E.boltHost(D, step.id, g.id, ctx());
     var counts = E.boltsFor(state, step.id, g, !!(where && where.spec.asFound));
     var sock = g.socket ? E.socketById(g.socket) : null;
     var err = ui.errors[step.id + '/' + g.id];
@@ -178,10 +184,10 @@
 
   function renderCheck(step, c) {
     var v = (state.checks[step.id] || {})[c.id];
-    if (c.type === 'off') {
-      var was = !!state.phys.wasOff[c.part];
+    if (c.type === 'phys') {
+      var was = E.matches(c.needs, E.physCtx(state));
       return '<div class="chk"><span class="res ' + (was ? 'pass' : '') + '">' + (was ? '\u2713' : '\u25cb') + '</span> ' + esc(c.label) +
-        (was ? '' : ' <span class="range">Do this on the 3D engine. It ticks itself.</span>') + '</div>';
+        (was ? '' : ' <span class="range">Do this on the 3D model. It ticks itself.</span>') + '</div>';
     }
     if (c.type === 'confirm') {
       return '<div class="chk"><label><input type="checkbox" data-check="' + esc(step.id) + '/' + esc(c.id) + '"' + (v === true ? ' checked' : '') + '> ' + esc(c.label) + '</label></div>';
@@ -350,10 +356,13 @@
     var step = E.activeSteps(ctx(), D.steps).filter(function (s) { return s.id === sid; })[0];
     var g = step && step.fasteners.filter(function (f) { return f.id === gid; })[0];
     if (!g) return { ok: false, kind: 'bad', text: 'That fastener is not part of this build.' };
-    var where = E.boltHost(D, sid, gid), spec = where ? where.spec : {};
+    var where = E.boltHost(D, sid, gid, ctx()), spec = where ? where.spec : {};
     state.bolts[sid] = state.bolts[sid] || {};
-    var r = E.actOnBolt(g, E.boltsFor(state, sid, g, !!spec.asFound), bolt, tool, { strict: state.level === 'apprentice', seized: spec.seized });
+    var r = E.actOnBolt(g, E.boltsFor(state, sid, g, !!spec.asFound), bolt, tool,
+      { strict: state.level === 'apprentice', seized: spec.seized, now: state.clock, heatOk: !!spec.heatOk, reach: !!spec.reach, tight: !!spec.tight });
     state.bolts[sid][gid] = r.bolts;
+    state.clock += r.minutes || 0;
+    if (where && r.bolts[bolt].s === 'in') delete state.phys.fresh[where.part.id];   // the joint has been clamped: its gasket is committed
     ui.errors[sid + '/' + gid] = null;
     state.tested = false;
     save();
@@ -362,15 +371,27 @@
 
   var viewApi = {
     act: doAct,
+    // Every repair costs shop time and money. Returns { minutes, cost, how }.
     repair: function (sid, gid, bolt) {
       var rec = (state.bolts[sid] || {})[gid];
-      if (!rec) return;
+      if (!rec || !rec[bolt].dmg) return null;
+      var bill = E.REPAIR[rec[bolt].dmg] || { minutes: 30, cost: 10, how: 'Repaired' };
       state.bolts[sid][gid] = E.repairBolt(rec, bolt);
       state.repairs = (state.repairs || 0) + 1;
+      state.clock += bill.minutes; state.spent += bill.cost;
+      state.tested = false;
       save();
+      return bill;
     },
+    spend: function (minutes, cost) { state.clock += minutes || 0; state.spent += cost || 0; save(); },
+    setFlags: function (flags) { Object.assign(state.phys.flags, flags); state.tested = false; save(); },
+    newGasket: function (partId) { state.phys.gasket[partId] = 'new'; state.phys.fresh[partId] = true; state.tested = false; save(); },
     setOff: function (partId, off) {
-      if (off) { state.phys.off[partId] = true; state.phys.wasOff[partId] = true; } else delete state.phys.off[partId];
+      if (off) {
+        state.phys.off[partId] = true; state.phys.wasOff[partId] = true;
+        if (!state.phys.fresh[partId]) state.phys.gasket[partId] = 'used';   // a gasket that has been clamped does not seal twice
+      } else delete state.phys.off[partId];
+      state.clock += 2;
       state.tested = false;
       save();
     },
@@ -420,6 +441,9 @@
       render();
       window.scrollTo(0, 0);
       return;
+    } else if (act === 'export') {
+      exportProject();
+      return;
     } else if (act === 'complete') {
       state.done[sid] = true;
     } else if (act === 'undo') {
@@ -432,8 +456,38 @@
     render();
   });
 
+  function exportProject() {
+    var blob = new Blob([JSON.stringify({ app: 'shadetree', version: 3, saved: new Date().toISOString(), project: state }, null, 1)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'shadetree-project.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+  function importProject(text) {
+    var next = null;
+    try { var raw = JSON.parse(text); next = adopt(raw && raw.project ? raw.project : raw); } catch (err) { next = null; }
+    if (!next) { ui.importMsg = 'That file is not a Shadetree project.'; render(); return false; }
+    state = next;
+    ui.open = {}; ui.errors = {}; ui.importMsg = 'Project loaded.';
+    save();
+    render();
+    return true;
+  }
+  window.ShadetreeApp = { importProject: importProject, exportText: function () { return JSON.stringify({ app: 'shadetree', project: state }); } };
+
   document.getElementById('app').addEventListener('change', function (e) {
     var el = e.target, a;
+    if (el.id === 'importfile') {
+      var file = el.files && el.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () { importProject(String(reader.result)); };
+      reader.readAsText(file);
+      return;
+    }
     function pair(attr) { var v = el.getAttribute(attr); return v ? v.split('/') : null; }
     function numberOrBlank() { return el.value === '' ? '' : Number(el.value); }
     if (el.hasAttribute('data-path')) {

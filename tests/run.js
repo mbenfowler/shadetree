@@ -207,11 +207,12 @@ test('physical checks, lenient completion and fault reporting by mentor level', 
   const ctx = E.buildContext(data.defaultProfile, data);
   const steps = E.activeSteps(ctx, data.steps);
   const b3 = steps.find((s) => s.id === 'b3'), b8 = steps.find((s) => s.id === 'b8');
-  assert(b3.checks.some((c) => c.type === 'off' && c.part === 'e-intake'));
+  assert(b3.checks.some((c) => c.type === 'phys' && c.needs['wasOff.e-intake']));
   const done = { b1: true };
-  let st = E.stepStatus(b3, { done, checks: { b3: { covered: true } }, phys: { wasOff: {} } });
+  let st = E.stepStatus(b3, { done, phys: { wasOff: {}, flags: { tapedOnce: true } } });
   assert(!st.canComplete, 'intake has not been lifted off');
-  st = E.stepStatus(b3, { done, checks: { b3: { covered: true } }, phys: { wasOff: { 'e-intake': true } } });
+  assert(!E.stepStatus(b3, { done, phys: { wasOff: { 'e-intake': true }, flags: {} } }).canComplete, 'ports not taped');
+  st = E.stepStatus(b3, { done, phys: { wasOff: { 'e-intake': true }, flags: { tapedOnce: true } } });
   assert(st.canComplete);
   // water pump: bolts left snug
   const g = b8.fasteners[0];
@@ -228,6 +229,71 @@ test('physical checks, lenient completion and fault reporting by mentor level', 
   const run = E.testRun(ctx, data, Object.assign({ level: 'master' }, finished));
   assert(run.symptoms.some((s) => /Coolant/.test(s.text)));
   assert(run.blockers.some((b) => /not fitted/.test(b)), 'flexplate and mount plates are not on yet');
+});
+
+test('time: oil needs to soak, heat works at once, and only where it is safe', () => {
+  const EXH = { id: 'exh-l', qty: 6, socket: '13', pattern: { order: 'any' }, torque: { stages: [11, 18], unit: 'lb-ft' } };
+  let bolts = E.actOnBolt(EXH, E.newBolts(EXH, true), 0, { type: 'oil' }, { now: 100 }).bolts;
+  assert.strictEqual(E.actOnBolt(EXH, bolts, 0, ratchet('13'), { seized: [0], now: 105 }).bolts[0].dmg, 'snapped', 'five minutes is not enough');
+  assert(/more minutes/.test(E.actOnBolt(EXH, bolts, 0, ratchet('13'), { seized: [0], now: 105, strict: true }).text));
+  assert(E.actOnBolt(EXH, bolts, 0, ratchet('13'), { seized: [0], now: 100 + E.SOAK_MINUTES }).ok);
+  assert(!E.actOnBolt(EXH, E.newBolts(EXH, true), 0, { type: 'heat' }, { seized: [0] }).ok, 'no torch beside plastic');
+  bolts = E.actOnBolt(EXH, E.newBolts(EXH, true), 0, { type: 'heat' }, { seized: [0], heatOk: true }).bolts;
+  assert(E.actOnBolt(EXH, bolts, 0, ratchet('13'), { seized: [0], now: 0 }).ok);
+  assert(E.actOnBolt(EXH, bolts, 1, ratchet('13')).minutes > 0);
+});
+
+test('extension, breaker bar and thread locker', () => {
+  const PLUGS = { id: 'plugs', qty: 2, socket: 'plug', pattern: { order: 'any' }, torque: { value: 11, unit: 'lb-ft' } };
+  assert(/extension/.test(E.actOnBolt(PLUGS, E.newBolts(PLUGS, true), 0, ratchet('plug'), { reach: true }).text));
+  assert(E.actOnBolt(PLUGS, E.newBolts(PLUGS, true), 0, { type: 'ratchet', socket: 'plug', ext: true }, { reach: true }).ok);
+  const g = Object.assign({ prep: true }, FLEX);
+  // dry threads: refused by a strict mentor, a fault otherwise
+  assert(/thread locker/.test(E.actOnBolt(g, E.newBolts(g, false), 0, wrench(15), { strict: true }).text));
+  assert(E.evaluateGroup(g, torqueAll(g, E.newBolts(g, false), [15, 37, 74], STAR)).some((f) => f.type === 'noprep'));
+  let bolts = E.newBolts(g, false);
+  STAR.forEach((i) => { bolts = E.actOnBolt(g, bolts, i, { type: 'locker' }).bolts; });
+  bolts = torqueAll(g, bolts, [15, 37, 74], STAR);
+  assert.deepStrictEqual(E.evaluateGroup(g, bolts), []);
+  // 74 lb-ft will not come undone on a ratchet
+  assert(/breaker/.test(E.actOnBolt(g, bolts, 0, ratchet('15')).text));
+  const r = E.actOnBolt(g, bolts, 0, { type: 'breaker', socket: '15' });
+  assert(r.ok && r.bolts[0].s === 'out');
+  assert(!E.actOnBolt(g, r.bolts, 0, { type: 'breaker', socket: '15' }, { strict: true }).ok, 'not for tightening');
+  const over = E.actOnBolt(FLEX, E.newBolts(FLEX, false), 0, { type: 'breaker', socket: '15' });
+  assert(E.evaluateGroup(FLEX, over.bolts).some((f) => f.type === 'over'));
+});
+
+test('gaskets, tape and the rear main seal cause their own faults', () => {
+  const ctx = E.buildContext(data.defaultProfile, data);
+  const state = { bolts: {}, done: {}, phys: { off: {}, wasOff: {}, flags: {}, gasket: {} }, level: 'journeyman' };
+  const texts = () => E.jointFaults(ctx, data, state).map((f) => f.text);
+  assert.deepStrictEqual(texts(), [], 'an untouched donor engine has no faults');
+  state.phys.gasket['e-intake'] = 'used';
+  assert(texts().some((t) => /intake gaskets reused/.test(t)));
+  state.phys.off['e-intake'] = true;
+  assert.deepStrictEqual(texts(), [], 'not a fault while the part is still off');
+  state.phys.off = {}; state.phys.gasket['e-intake'] = 'new';
+  state.phys.flags = { taped: true, seal: 'oiled' };
+  assert.deepStrictEqual(texts().sort(), ['rear main seal fitted with oil on it', 'tape left over the intake ports']);
+  const run = E.testRun(ctx, data, state);
+  assert(run.symptoms.some((s) => s.kind === 'oil' && /rear main/.test(s.text)));
+  assert(!E.projectIssues(ctx, data, state).some((i) => /rear main/.test(i.text)), 'not reported until its step is ticked off');
+  state.done.b6 = true;
+  assert(E.projectIssues(ctx, data, state).some((i) => /Rear main/.test(i.text)));
+  data.modelParts.forEach((p) => (p.actions || []).forEach((a) => assert(a.id && a.label && a.set && a.text)));
+});
+
+test('Jeep-side fasteners sit on the right part for the chosen transmission', () => {
+  const auto = E.buildContext(data.defaultProfile, data);
+  const man = E.buildContext(Object.assign({}, data.defaultProfile, { build: Object.assign({}, data.defaultProfile.build, { transmission: 'ax15' }) }), data);
+  assert.strictEqual(E.boltHost(data, 'e5', 'straps', auto).part.id, 'a-rshaft');
+  assert.strictEqual(E.boltHost(data, 'e5', 'straps', man).part.id, 'm-rshaft');
+  assert.strictEqual(E.boltHost(data, 'e1', 'bell', auto).part.id, 'a-trans');
+  const skid = E.boltHost(data, 'e4', 'skid', auto);
+  assert(skid.spec.asFound && skid.spec.seized.length === 2);
+  const c8 = data.steps.find((s) => s.id === 'c8');
+  assert(c8.checks.some((c) => c.type === 'phys' && c.needs['wasOff.skid']));
 });
 
 test('every 3D fastener group has a socket, and seized indexes are in range', () => {
@@ -294,7 +360,7 @@ test('3D parts follow the plan', () => {
 });
 
 test('bench bolts match the plan fastener groups', () => {
-  const bench = data.modelParts.filter((p) => p.scene === 'bench');
+  const bench = data.modelParts.filter((p) => p.bolts);
   assert(bench.length >= 10);
   const seen = new Set();
   bench.forEach((p) => (p.bolts || []).forEach((b) => {

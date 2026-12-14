@@ -14,6 +14,8 @@
       confidence: confidence, note: note || '', verified: false };
   }
   function confirm(id, label) { return { id: id, type: 'confirm', label: label }; }
+  // A check that ticks itself when something has physically been done on the 3D model. needs = condition on Shadetree.physCtx().
+  function phys(id, label, needs) { return { id: id, type: 'phys', label: label, needs: needs }; }
   function measure(id, label, unit, min, max, confidence) {
     return { id: id, type: 'measure', label: label, unit: unit, min: min, max: max, confidence: confidence, verified: false };
   }
@@ -51,15 +53,15 @@
       detail: 'Bolt the stand head to the bellhousing bolt holes with bolts long enough to engage fully. Drain the oil and look at what comes out.',
       tips: ['Glitter in the oil means bearing material. Stop and reassess before spending more.'],
       fasteners: [F('drain', 'Oil drain plug', 1, 'M12 x 1.75', T(18, 'lb-ft'), ANY_ROW, 'high')],
-      checks: [confirm('oil', 'Drained oil checked for metal and coolant')] },
+      checks: [phys('oil', 'Drained oil checked for metal and coolant', { 'flag.oilseen': true })] },
     { id: 'b2', phase: 'B', title: 'Exhaust manifolds off', requires: ['b1'],
       detail: 'Soak the bolts with penetrating oil, ideally the day before. Remove both manifolds and check for bolts that have already snapped.',
       tips: ['The rear bolts on these heads break. A snapped bolt takes twenty minutes to drill out on the stand and a whole weekend in the Jeep.', 'Six-point sockets only on rusty fasteners.'],
-      checks: [confirm('broken', 'All twelve bolt holes checked; broken bolts extracted')] },
+      checks: [phys('broken', 'No broken or damaged manifold bolts left in the heads', { 'wasOff.e-exh-l': true, 'wasOff.e-exh-r': true, 'dmg.b10/exh-l': 0, 'dmg.b10/exh-r': 0 })] },
     { id: 'b3', phase: 'B', title: 'Intake manifold off', requires: ['b1'],
       detail: 'Release fuel line and connectors, undo the ten bolts and lift the manifold. Cover the open ports straight away.',
       tips: ['Blow the dirt out of the valley before lifting the manifold. Whatever is sitting on top goes down the ports.'],
-      checks: [confirm('covered', 'Intake ports taped over')] },
+      checks: [phys('covered', 'Intake ports taped over', { 'flag.tapedOnce': true })] },
     { id: 'b4', phase: 'B', title: 'Knock sensors, valley cover and oil pressure sensor', requires: ['b3'],
       detail: 'With the intake off, the sensors under it are in plain sight. Replace the weak ones now and reseal the valley cover.',
       tips: ['Seal the knock sensor plugs well. Water pooling in those wells is what kills them.'],
@@ -76,7 +78,7 @@
     { id: 'b6', phase: 'B', title: 'Rear main seal', requires: ['b1'],
       detail: 'Replace it while the back of the engine is bare. It installs dry, square to the crank.',
       tips: ['Never oil this seal. Use the plastic installer that comes with it and leave it on until the seal is home.'],
-      checks: [confirm('square', 'Seal seated evenly all the way round')] },
+      checks: [phys('square', 'New rear main seal fitted', { 'flag.seal': { in: ['dry', 'oiled'] } })] },
     { id: 'b7', phase: 'B', title: 'Oil pan checked or swapped', requires: ['b6'],
       detail: 'If mock-up shows the truck pan will not clear the axle, change the pan, pickup tube and windage tray now. If the truck pan stays, reseal it.',
       tips: ['A pickup tube sitting too close to or too far from the pan floor starves the engine. Check the gap with a ball of clay.'],
@@ -141,8 +143,8 @@
       checks: [confirm('marked', 'Shafts and yokes match-marked')] },
     { id: 'c8', phase: 'C', title: 'Transfer case and transmission out', requires: ['c6', 'c7'],
       detail: 'Support the transmission, drop the skid plate, then remove the transfer case and the transmission.',
-      tips: ['Use a transmission jack or a helper. This is how fingers get broken.', 'Bag and label the bolts for each part as it comes off.'],
-      checks: [confirm('supported', 'Engine supported before the transmission mount came out')] },
+      tips: ['The skid plate bolts go into threaded inserts in the frame. Soak them, or they spin the insert and you are cutting the frame open.', 'Use a transmission jack or a helper. This is how fingers get broken.', 'Bag and label the bolts for each part as it comes off.'],
+      checks: [phys('skidoff', 'Skid plate unbolted and off', { 'wasOff.skid': true }), confirm('supported', 'Engine supported before the transmission mount came out')] },
     { id: 'c9', phase: 'C', title: 'Engine out', requires: ['c2', 'c3', 'c4', 'c5', 'c8'],
       detail: 'Check one last time for anything still attached, then lift the engine with a hoist and load leveler.',
       tips: ['Walk round it twice looking for a forgotten ground strap or hose. The hoist will find it otherwise.'],
@@ -285,7 +287,10 @@
 
   // Socket for each fastener, and which ones must be started by hand. Drafted from memory: LOW confidence, verify on the engine.
   var SOCKET = { drain: '13', valley: '10', knock: '22', oilpsi: '27', intake: '8', pan: '10', 'pan-rear': '10', pump: '10', plugs: 'plug',
-    'exh-l': '13', 'exh-r': '13', flex: '15', fly: '15', pp: '13', plates: '15' };
+    'exh-l': '13', 'exh-r': '13', flex: '15', fly: '15', pp: '13', plates: '15',
+    bell: '15', bellm: '15', conv: '15', mounts: '18', frame: '18', tcase: '15', tcasem: '15', skid: '19', straps: '8' };
+  // Fasteners that need thread locker on the threads before they go in.
+  var PREP = { flex: true, fly: true };
   var HAND_START = { plugs: true, knock: true, oilpsi: true, drain: true };
   // Things that must physically happen on the 3D engine before a step can be ticked off.
   var MUST_COME_OFF = { b2: [['e-exh-l', 'Driver-side manifold lifted off the engine'], ['e-exh-r', 'Passenger-side manifold lifted off the engine']],
@@ -294,10 +299,11 @@
     (s.fasteners || []).forEach(function (f) {
       if (SOCKET[f.id]) f.socket = SOCKET[f.id];
       if (HAND_START[f.id]) f.handStart = true;
+      if (PREP[f.id]) f.prep = true;
     });
     (MUST_COME_OFF[s.id] || []).forEach(function (m) {
       s.checks = s.checks || [];
-      s.checks.unshift({ id: 'off-' + m[0], type: 'off', part: m[0], label: m[1] });
+      s.checks.unshift(phys('off-' + m[0], m[1], (function (c) { c['wasOff.' + m[0]] = true; return c; })({})));
     });
   });
 
