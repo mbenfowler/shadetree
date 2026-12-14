@@ -24,6 +24,10 @@
   var AUTO = { 'build.transmission': '4l60e' }, MANUAL = { 'build.transmission': 'ax15' };
   var CIRCLE_STAR = { layout: 'circle', order: 'star' };
   var ANY_ROW = { layout: 'rows', rows: 1, order: 'any' };
+  // Every plug on the engine side of the harness. The same ids are the connections on the harness part in data/model.js.
+  var ENGINE_PLUGS = {};
+  ['inj-1', 'inj-2', 'inj-3', 'inj-4', 'inj-5', 'inj-6', 'inj-7', 'inj-8', 'coil-l', 'coil-r', 'crank', 'cam', 'ect', 'tbody', 'map', 'knock-plug', 'oilpsi-plug',
+    'alt-plug', 'alt-b', 'starter-b', 'starter-s'].forEach(function (id) { ENGINE_PLUGS['link.' + id] = 'on'; });
 
   var phases = [
     { id: 'A', title: 'Before you touch a wrench' },
@@ -214,47 +218,92 @@
       checks: [confirm('ride', 'Measured at ride height with weight on the wheels')] },
 
     // ---------------- F ----------------
+    // The systems. Every clamp, bracket and plug is drafted from general knowledge of this kind of swap: LOW confidence throughout.
     { id: 'f1', phase: 'F', title: 'Cooling system', requires: ['e2'],
-      detail: 'Fit the radiator, fan and shroud. Route both hoses clear of belts and exhaust. Run the steam vent line to the radiator port.',
-      tips: ['A fan without a shroud only cools the circle it covers.', 'The steam line must run uphill all the way. A dip in it traps air.'],
-      checks: [phys('hoses', 'Both radiator hoses on', { 'link.hose-up': 'on', 'link.hose-low': 'on' }), phys('steam', 'Steam vent line connected, not capped', { 'link.steam': 'on' }), confirm('clear', 'Hoses clear of belt, fan and exhaust')] },
+      detail: 'Bolt the radiator in, then the fan and shroud onto it. Fit both hoses and clamp each end. Run the steam vent line to the radiator port and plug the fan in.',
+      tips: ['A fan without a shroud only cools the circle it covers.', 'The steam line must run uphill all the way. A dip in it traps air.', 'Put each clamp behind the raised bead on the neck, not on top of it.'],
+      fasteners: [
+        F('nrad', 'Radiator mounting bolts', 4, 'M6 x 1.0', T(89, 'in-lb'), ANY_ROW, 'low'),
+        F('fan', 'Electric fan and shroud bolts', 4, 'M6 x 1.0', T(53, 'in-lb'), { layout: 'circle', order: 'any' }, 'low', 'Into the plastic tanks or the core brackets: easy to strip.'),
+        F('hclamps', 'Radiator hose clamps', 4, 'worm-drive clamp', T(35, 'in-lb'), ANY_ROW, 'low', 'Two per hose. Snug, then check again hot.')
+      ],
+      checks: [phys('hoses', 'Both radiator hoses on', { 'link.hose-up': 'on', 'link.hose-low': 'on' }), phys('steam', 'Steam vent line connected, not capped', { 'link.steam': 'on' }),
+        phys('fanplug', 'Fan plugged into its relay harness', { 'link.fan-plug': 'on' }), confirm('clear', 'Hoses clear of belt, fan and exhaust')] },
     { id: 'f2', phase: 'F', title: 'Fuel system', requires: ['e2'],
-      detail: 'Fit the regulator, run the line to the rail and connect the purge valve to the canister.',
-      tips: ['Keep fuel line away from the exhaust and anything that moves. Clamp it every foot or so.'],
-      checks: [phys('fuel', 'Fuel line connected at the rail', { 'link.fuel-new': 'on' }), phys('purge', 'Purge line connected to the canister', { 'link.purge': 'on' })] },
+      detail: 'Bolt the filter and regulator to the frame rail. Feed line from the tank in, return line back to the tank, pressure line forward to the rail, clipped to the frame all the way. Connect the purge valve to the canister.',
+      tips: ['Keep fuel line away from the exhaust and anything that moves. Clip it every foot or so.', 'Push each quick-connect on until it clicks, then pull on it. If it comes off in your hand, it was not on.'],
+      fasteners: [
+        F('regbracket', 'Filter and regulator bracket bolts', 2, 'M6 x 1.0', T(89, 'in-lb'), ANY_ROW, 'low'),
+        F('fuelclips', 'Fuel line clips along the frame rail', 4, 'M6 x 1.0', T(71, 'in-lb'), ANY_ROW, 'low')
+      ],
+      checks: [phys('feed', 'Feed and return lines on at the regulator', { 'link.fuel-feed': 'on', 'link.fuel-return': 'on' }),
+        phys('fuel', 'Fuel line connected at the rail', { 'link.fuel-new': 'on' }), phys('purge', 'Purge line connected to the canister', { 'link.purge': 'on' })] },
     { id: 'f3', phase: 'F', title: 'Exhaust', requires: ['e4'],
-      detail: 'Build the exhaust from the manifolds back with the converters and all four oxygen sensors.',
-      tips: ['Fit sensor bungs on the top half of the pipe. Sensors at the bottom collect water and die.'],
+      detail: 'Hang the system from the back forward, loosely. Bolt both down pipes to the manifolds, clamp the joint where the two sides meet, then tighten the hangers last. Thread in all four oxygen sensors and plug them in.',
+      tips: ['Fit sensor bungs on the top half of the pipe. Sensors at the bottom collect water and die.', 'Start each oxygen sensor by hand. The threads are fine and the bung is soft.', 'Leave everything loose until the whole system hangs where it wants to. Then tighten from the engine back.'],
+      fasteners: [
+        F('manflange-l', 'Down pipe to manifold nuts, driver side', 3, 'M10 x 1.5', T(37, 'lb-ft'), ANY_ROW, 'low'),
+        F('manflange-r', 'Down pipe to manifold nuts, passenger side', 3, 'M10 x 1.5', T(37, 'lb-ft'), ANY_ROW, 'low'),
+        F('o2s', 'Oxygen sensors', 4, 'M18 x 1.5', T(31, 'lb-ft'), ANY_ROW, 'medium', 'Driver side before and after the converter, then passenger side.'),
+        F('yclamp', 'Band clamp where the two sides join', 2, 'M10', T(40, 'lb-ft'), ANY_ROW, 'low'),
+        F('hangers', 'Exhaust hanger bolts', 3, 'M8 x 1.25', T(18, 'lb-ft'), ANY_ROW, 'low')
+      ],
       checks: [phys('sensors', 'Oxygen sensors plugged in before and after each converter', { 'link.o2-1': 'on', 'link.o2-2': 'on', 'link.o2-3': 'on', 'link.o2-4': 'on' })] },
     { id: 'f4', phase: 'F', title: 'Engine wiring', requires: ['e2'], parts: ['threadlocker'],
-      detail: 'Lay the harness, mount the computer away from heat and water, and connect power, ignition feed, fuel pump trigger, fan trigger and the diagnostic port.',
-      tips: ['Most wiring faults on swaps are grounds. Engine to frame, engine to body, battery to both, on bare metal.', 'Solder or crimp properly and heat-shrink. Twisted wires and tape fail on the trail.'],
-      checks: [phys('plugged', 'Harness plugged in at the computer', { 'link.pcm-main': 'on' }), phys('grounds', 'Ground straps on bare metal: engine to frame and engine to body', { 'link.gnd-frame': 'on', 'link.gnd-body': 'on' }), confirm('fused', 'Every power feed fused')] },
+      detail: 'Bolt the computer and the fuse block to the firewall. Lay the harness over the engine and plug in every injector, both coil banks and each sensor. Connect the starter and alternator. Then the feeds: battery power, ignition, fuel pump and fan. Grounds go on bare metal.',
+      tips: ['Most wiring faults on swaps are grounds. Engine to frame, engine to body, battery to both, on bare metal.', 'Solder or crimp properly and heat-shrink. Twisted wires and tape fail on the trail.', 'Work front to back along one bank, then the other. A plug you skip is a plug you go looking for later.'],
+      fasteners: [
+        F('pcmbracket', 'Computer bracket bolts', 3, 'M6 x 1.0', T(71, 'in-lb'), ANY_ROW, 'low'),
+        F('fusebox', 'Fuse and relay block bolts', 2, 'M6 x 1.0', T(71, 'in-lb'), ANY_ROW, 'low')
+      ],
+      checks: [phys('plugged', 'Both harness plugs in at the computer', { 'link.pcm-main': 'on', 'link.pcm-red': 'on' }),
+        phys('engine', 'Every injector, coil bank and sensor plugged in; starter and alternator connected', ENGINE_PLUGS),
+        phys('feeds', 'Battery, ignition, fuel pump and fan feeds connected at the fuse block', { 'link.pwr-batt': 'on', 'link.pwr-ign': 'on', 'link.pump-trig': 'on', 'link.fan-trig': 'on' }),
+        phys('grounds', 'Ground straps on bare metal: engine to frame and engine to body', { 'link.gnd-frame': 'on', 'link.gnd-body': 'on', 'flag.bareFrame': true, 'flag.bareBody': true }),
+        confirm('fused', 'Every power feed fused')] },
     { id: 'f5', phase: 'F', title: 'Computer programmed', requires: ['f4'],
       detail: 'Anti-theft lock removed, tire size and axle ratio set, fan temperatures set. Emissions functions left on.',
-      checks: [confirm('tuned', 'Computer reprogrammed and reinstalled')] },
+      checks: [phys('tuned', 'Computer reprogrammed and back in the Jeep (Vehicle tab, click the computer)', { 'flag.tuned': true })] },
     { id: 'f6', phase: 'F', title: 'Throttle', requires: ['f4'],
-      detail: 'Fit the cable or mount the electronic pedal, depending on the donor.',
+      detail: 'Bolt the cable bracket to the intake, hook the cable onto the throttle body and set the slack. With an electronic pedal the bracket carries the pedal plug instead.',
       tips: ['Have a helper floor the pedal while you watch the throttle. It must open fully and snap shut every time.'],
-      checks: [confirm('wot', 'Throttle reaches full open and returns freely')] },
+      fasteners: [F('tbracket', 'Throttle cable bracket bolts', 2, 'M6 x 1.0', T(89, 'in-lb'), ANY_ROW, 'low')],
+      checks: [phys('cable', 'Throttle cable hooked onto the throttle body', { 'link.tcable': 'on' }), confirm('wot', 'Throttle reaches full open and returns freely')] },
     { id: 'f7', phase: 'F', title: 'Gauges', requires: ['f4'],
-      detail: 'Wire the gauges by whichever approach you chose.',
-      checks: [confirm('read', 'Oil pressure and temperature gauges confirmed reading')] },
+      detail: 'Fit the senders the gauges need and run a wire from each.',
+      checks: [phys('senders', 'Oil pressure and temperature sender wires on', { 'link.gauge-oil': 'on', 'link.gauge-temp': 'on' }),
+        confirm('read', 'Oil pressure and temperature gauges confirmed reading')] },
     { id: 'f8', phase: 'F', title: 'Power steering', requires: ['e2'],
-      detail: 'Fit the custom pressure hose and the return hose.',
+      detail: 'Fit the custom pressure hose from the pump to the steering box, and the return hose with a clamp at each end.',
+      tips: ['Start both flare nuts by hand before tightening either. A crossed flare nut never seals.'],
+      fasteners: [
+        F('psfit', 'Pressure hose fittings', 2, 'flare nut', T(21, 'lb-ft'), ANY_ROW, 'low', 'One at the pump, one at the steering box.'),
+        F('psclamp', 'Return hose clamps', 2, 'worm-drive clamp', T(35, 'in-lb'), ANY_ROW, 'low')
+      ],
       checks: [confirm('pshose', 'Hoses clear of the exhaust and steering shaft')] },
     { id: 'f9', phase: 'F', title: 'Air intake', requires: ['f1'],
-      detail: 'Fit the intake tube with the airflow sensor in a straight section, arrow pointing at the engine.',
-      checks: [confirm('maf', 'Airflow sensor facing the right way')] },
+      detail: 'Fit the intake tube with the airflow sensor in a straight section, arrow pointing at the engine. Clamp every joint and plug the sensor in.',
+      fasteners: [F('iclamps', 'Intake tube clamps', 3, 'worm-drive clamp', T(35, 'in-lb'), ANY_ROW, 'low')],
+      checks: [phys('mafplug', 'Airflow sensor plugged in', { 'link.maf': 'on' }), confirm('maf', 'Airflow sensor facing the right way')] },
     { id: 'f10', phase: 'F', title: 'Air conditioning', when: { 'vehicle.hasAC': true }, requires: ['f1'],
-      detail: 'Fit the compressor and custom hoses, then have a shop vacuum and charge the system.',
-      checks: [confirm('charged', 'System vacuumed and charged by a shop')] },
+      detail: 'Bolt the compressor to its bracket, fit the custom hoses to the back of it with new seals, plug in the clutch, then have a shop vacuum and charge the system.',
+      fasteners: [
+        F('acbolts', 'Compressor mounting bolts', 3, 'M10 x 1.5', T(37, 'lb-ft'), ANY_ROW, 'low'),
+        F('aclines', 'Hose block bolts at the compressor', 2, 'M8 x 1.25', T(12, 'lb-ft'), ANY_ROW, 'low', 'New seals, a drop of the right oil on each.')
+      ],
+      checks: [phys('clutch', 'Compressor clutch plugged in', { 'link.ac-clutch': 'on' }), confirm('charged', 'System vacuumed and charged by a shop')] },
     { id: 'f11', phase: 'F', title: 'Shifter and cooler lines', when: AUTO, requires: ['e4'],
-      detail: 'Fit the shifter and cable, the transmission cooler and its lines, and wire the neutral safety switch.',
-      checks: [confirm('nss', 'Starter only cranks in Park and Neutral')] },
+      detail: 'Mount the transmission cooler in front of the radiator and run both lines to the transmission. Fit the shifter and its cable, plug in the transmission and wire the neutral safety switch.',
+      fasteners: [
+        F('coolermount', 'Transmission cooler mounting bolts', 2, 'M6 x 1.0', T(89, 'in-lb'), ANY_ROW, 'low'),
+        F('coolerfit', 'Cooler line fittings at the transmission', 2, 'flare nut', T(28, 'lb-ft'), ANY_ROW, 'low', 'Wrench size varies with the fittings. Check yours.')
+      ],
+      checks: [phys('cable', 'Shifter cable, transmission plug and neutral safety switch connected', { 'link.shift-cable': 'on', 'link.trans-plug': 'on', 'link.nss-plug': 'on' }),
+        confirm('nss', 'Starter only cranks in Park and Neutral')] },
     { id: 'f11m', phase: 'F', title: 'Clutch hydraulics', when: MANUAL, requires: ['e4'],
-      detail: 'Connect and bleed the clutch release system.',
-      checks: [confirm('bled', 'Clutch bled; pedal firm and releasing cleanly')] },
+      detail: 'Bolt the slave cylinder to the bellhousing, connect the line and bleed it.',
+      fasteners: [F('slave', 'Slave cylinder bolts', 2, 'M8 x 1.25', T(17, 'lb-ft'), ANY_ROW, 'low')],
+      checks: [phys('line', 'Clutch line connected at the slave cylinder', { 'link.clutch-line': 'on' }), confirm('bled', 'Clutch bled; pedal firm and releasing cleanly')] },
 
     // ---------------- G ----------------
     { id: 'g1', phase: 'G', title: 'Fill every fluid', requires: ['f1', 'f8', 'f11', 'f11m'], parts: ['oil'],
@@ -286,7 +335,7 @@
       detail: 'Short drives close to home, building up. After the first heat cycles, recheck every fluid level and go back over the mount, driveshaft and exhaust fasteners.',
       tips: ['Slide cardboard under it overnight. Morning spots tell you what leaks and where.', 'Carry tools, fluids and a phone for the first hundred miles.'],
       checks: [phys('driven', 'Driven up to temperature at least once (Vehicle tab, Go driving)', { 'heat.cycles': { gte: 1 } }),
-        phys('retorque', 'Mounts, skid plate and driveshaft bolts gone back over with the torque wrench after the heat cycle', { 'heat.cycles': { gte: 1 }, 'heat.pending': 0 }),
+        phys('retorque', 'Mounts, skid plate, driveshaft and exhaust flange bolts gone back over with the torque wrench after the heat cycle', { 'heat.cycles': { gte: 1 }, 'heat.pending': 0 }),
         confirm('dry', 'No leaks after sitting overnight')] },
     { id: 'g6', phase: 'G', title: 'Inspection', when: { 'vehicle.emissions': { ne: 'none' } }, requires: ['g5'],
       detail: 'Drive until the readiness monitors complete, then take it for its emissions inspection or referee appointment.',
@@ -297,10 +346,12 @@
   var SOCKET = { drain: '13', valley: '10', knock: '22', oilpsi: '27', intake: '8', pan: '10', 'pan-rear': '10', pump: '10', plugs: 'plug',
     'exh-l': '13', 'exh-r': '13', flex: '15', fly: '15', pp: '13', plates: '15',
     bell: '15', bellm: '15', conv: '15', mounts: '18', frame: '18', tcase: '15', tcasem: '15', skid: '19', straps: '8',
-    radbolts: '10', exhflange: '15', rstraps: '8', fstraps: '8', stcase: '15', sbell: '15', smounts: '19', sbrackets: '15' };
+    radbolts: '10', exhflange: '15', rstraps: '8', fstraps: '8', stcase: '15', sbell: '15', smounts: '19', sbrackets: '15',
+    nrad: '10', fan: '10', hclamps: '8', regbracket: '10', fuelclips: '10', 'manflange-l': '15', 'manflange-r': '15', o2s: '22', yclamp: '15', hangers: '13',
+    pcmbracket: '10', fusebox: '10', tbracket: '10', psfit: '18', psclamp: '8', iclamps: '8', acbolts: '15', aclines: '13', coolermount: '10', coolerfit: '18', slave: '13' };
   // Fasteners that need thread locker on the threads before they go in.
   var PREP = { flex: true, fly: true };
-  var HAND_START = { plugs: true, knock: true, oilpsi: true, drain: true };
+  var HAND_START = { plugs: true, knock: true, oilpsi: true, drain: true, o2s: true, psfit: true, coolerfit: true };
   // Things that must physically happen on the 3D engine before a step can be ticked off.
   var MUST_COME_OFF = { b2: [['e-exh-l', 'Driver-side manifold lifted off the engine'], ['e-exh-r', 'Passenger-side manifold lifted off the engine']],
     b3: [['e-intake', 'Intake manifold lifted off the engine']] };

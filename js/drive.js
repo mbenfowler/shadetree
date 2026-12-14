@@ -579,6 +579,7 @@ window.ShadetreeDrive = (function () {
       if (T.floored > 0.8 && gas === 0) { G.jam = true; incident('stuck', 'note'); warn(line('stuck')); }
     }
     var thr = running ? (G.jam ? 1 : G.thr) : 0, speed = Math.abs(G.v);
+    if (has('nothrottle')) { if (running && gas > 0.5 && acc('nothr', true) > 1.2) incident('nothrottle', 'note'); thr = 0; }
     var mul = (has('limp') ? 0.3 : 1) * (has('rough') ? 0.7 : 1) * (has('stumble') && thr > 0.7 ? 0.25 : 1);
     if (has('limp') || has('cel')) { if (running && acc('cel', true) > 2.5) incident(has('limp') ? 'limp' : 'cel', 'note'); }
     if (has('rough') && running && acc('rough', true) > 2) incident('rough', 'note');

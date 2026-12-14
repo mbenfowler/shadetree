@@ -63,6 +63,20 @@ Socket sizes, seized bolts, symptoms, minutes and dollar figures are game drafts
 - **Mock-up** is a view of its own. Move and tilt the engine with the buttons or the arrow keys and Q/E until every clearance is good, then tack the brackets. A bad position can be tacked above the strict mentor level, and is reported later. The clearance numbers are an invented model with real trade-offs, in `data/model.js`.
 - **Scorecard** tab: 100 minus points for time over par, wasted money, repairs, mishaps and faults left in finished steps. Par times and penalties are game values in `js/engine.js`.
 
+## The systems
+
+After the drivetrain is in, the plan's Systems phase is hands-on work on the model like everything before it. Each job brings its own parts into the engine bay once its step opens.
+
+- **Cooling:** radiator bolts, fan and shroud bolts, a clamp at each end of both hoses, the steam line and the fan plug.
+- **Fuel:** filter and regulator bracket, feed and return lines, the pressure line clipped along the frame rail, the line at the rail and the purge line.
+- **Exhaust:** down pipe nuts at each manifold, four oxygen sensors threaded in and plugged in, the band clamp where the two sides join, and the hangers.
+- **Wiring:** computer and fuse block bolted to the firewall, two plugs at the computer, a plug for each of the eight injectors, one for each coil bank, each sensor, the starter and alternator, the four feeds at the fuse block, and two ground straps. Grounds go on bare metal: grind the paint first.
+- **The rest:** the computer sent out for programming, throttle cable and bracket, gauge sender wires, power steering fittings and clamps, intake tube clamps and airflow sensor, the air conditioning compressor, and either the transmission cooler, shifter cable and plugs (automatic) or the clutch slave cylinder and line (manual).
+
+Anything left undone has a consequence on the driving test, and each one points at the part it lives on for diagnosis: an unplugged injector runs rough, no crankshaft sensor never fires, a ground over paint cuts out, a loose hose clamp weeps until it overheats, an open return line is a fire.
+
+Every size, torque figure and position here is a low-confidence draft from general knowledge of this kind of swap. There is no open database of this information to draw on; a service manual for the donor truck and the Jeep is the way to check it.
+
 ## The driving test
 
 **Vehicle tab, Whole vehicle, Go driving.** The Jeep can be driven at any point in the job, and how it goes depends on the state of the work.

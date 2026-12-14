@@ -545,13 +545,13 @@ test('an unfinished swap: what is missing is certain, what was never checked is 
   assert.strictEqual(none.cfg, 'v8');
   ['nomove', 'nostart', 'coolantdump', 'engineshift'].forEach((id) => assert(none.effects.some((e) => e.id === id && e.known), id));
   assert(none.items[0].sev === 'stop', 'worst first');
-  assert(none.unsure.some((u) => u.id === 'f6/wot') && none.unsure.every((u) => !u.hit));
-  assert(!none.effects.some((e) => e.id === 'stuck'));
-  const stuck = all.effects.find((e) => e.id === 'stuck');
-  assert(stuck && stuck.known === false && /Never confirmed/.test(stuck.cause));
+  assert(none.unsure.some((u) => u.id === 'g1/oil') && none.unsure.every((u) => !u.hit));
+  assert(!none.effects.some((e) => e.id === 'seize'));
+  const seize = all.effects.find((e) => e.id === 'seize');
+  assert(seize && seize.known === false && /Never confirmed/.test(seize.cause));
   // tick the check and it is no longer a gamble
-  st.checks.f6 = { wot: true };
-  assert(!E.driveCheck(ctx, data, st, () => 0).unsure.some((u) => u.id === 'f6/wot'));
+  st.checks.g1 = { oil: true };
+  assert(!E.driveCheck(ctx, data, st, () => 0).unsure.some((u) => u.id === 'g1/oil'));
   // a clearance tacked wrong at mock-up comes along for the ride
   st.mock = { dx: 0, dy: 0, tilt: 0, tacked: true };
   const bad = E.driveCheck(ctx, data, st);
@@ -649,6 +649,112 @@ test('every fault points at a part, so symptoms can be traced', () => {
   const sc = E.score(ctx, data, st);
   assert(sc.lines.some((l) => l.label === 'Faults found from symptoms' && l.points === 2));
   assert(sc.total >= base);
+});
+
+// Do every job in the systems phase properly: every fastener in at its figure, every connection made, bare metal under the grounds.
+function systemsDone(ctx, st) {
+  E.activeSteps(ctx, data.steps).filter((s) => s.phase === 'F').forEach((s) => {
+    s.fasteners.forEach((g) => {
+      st.bolts[s.id] = st.bolts[s.id] || {};
+      st.bolts[s.id][g.id] = E.newBolts(g, false).map((b, i) => Object.assign(b, { s: 'in', hand: true, log: [g.torque.value], k: [i + 1] }));
+    });
+  });
+  data.modelParts.forEach((p) => { if (E.matches(p.when, ctx)) (p.links || []).forEach((l) => { st.phys.links[l.id] = 'on'; }); });
+  Object.assign(st.phys.flags, { bareFrame: true, bareBody: true, tuned: true });
+  return st;
+}
+
+test('systems: every clamp, bracket and plug is on a part of the model', () => {
+  const links = new Set(), flags = new Set(['bareFrame', 'bareBody', 'tuned']);
+  data.modelParts.forEach((p) => (p.links || []).forEach((l) => links.add(l.id)));
+  const sys = data.steps.filter((s) => s.phase === 'F');
+  assert(sys.length >= 12);
+  let groups = 0, plugs = 0;
+  sys.forEach((s) => {
+    (s.fasteners || []).forEach((g) => {
+      groups++;
+      const hosts = data.modelParts.filter((p) => (p.bolts || []).some((b) => b.step === s.id && b.group === g.id));
+      assert.strictEqual(hosts.length, 1, s.id + '/' + g.id + ' must sit on exactly one part');
+      const spec = hosts[0].bolts.find((b) => b.step === s.id && b.group === g.id);
+      const count = spec.place.reduce((n, seg) => n + seg.count, 0);
+      assert.strictEqual(count, g.qty, s.id + '/' + g.id + ': ' + count + ' places for ' + g.qty + ' fasteners');
+      assert(g.torque && g.torque.value > 0 && g.confidence && g.verified === false, g.id);
+      assert([].concat(hosts[0].installedBy).indexOf(s.id) !== -1, g.id + ' is on a part fitted by another step');
+    });
+    (s.checks || []).filter((c) => c.type === 'phys').forEach((c) => Object.keys(c.needs).forEach((k) => {
+      if (k.startsWith('link.')) { plugs++; assert(links.has(k.slice(5)), s.id + '/' + c.id + ' names unknown connection ' + k); }
+      if (k.startsWith('flag.')) assert(flags.has(k.slice(5)), s.id + '/' + c.id + ' names unknown flag ' + k);
+    }));
+    // nothing in this phase is a bare tick box any more: there is something to do on the model
+    assert((s.fasteners || []).length || (s.checks || []).some((c) => c.type === 'phys'), s.id + ' has no hands-on work');
+  });
+  assert(groups >= 20 && plugs >= 40, groups + ' groups, ' + plugs + ' connections');
+  // every connection on a swap part is asked for by a check or a driving rule
+  const used = new Set();
+  const walk = (c) => Object.keys(c || {}).forEach((k) => { if (k === 'any') c.any.forEach(walk); else if (k === 'not') walk(c.not); else if (/^(link|conn)\./.test(k)) used.add(k.split('.')[1]); });
+  data.steps.forEach((s) => (s.checks || []).forEach((c) => walk(c.needs)));
+  data.drive.rules.forEach((r) => walk(r['if']));
+  data.modelParts.filter((p) => !p.stock && p.scene !== 'bench').forEach((p) => (p.links || []).forEach((l) => assert(used.has(l.id), l.id + ' is a connection nothing checks')));
+  // no two markers on one part sit on top of each other
+  data.modelParts.forEach((p) => {
+    const at = (p.links || []).map((l) => [l.id, l.at]);
+    at.forEach((a, i) => at.slice(i + 1).forEach((b) => assert(Math.hypot(a[1][0] - b[1][0], a[1][1] - b[1][1], a[1][2] - b[1][2]) >= 2.4, a[0] + ' and ' + b[0] + ' overlap')));
+  });
+});
+
+test('systems: undone work shows up on the road, done work does not', () => {
+  const auto = E.buildContext(data.defaultProfile, data);
+  const man = E.buildContext(Object.assign({}, data.defaultProfile, { build: Object.assign({}, data.defaultProfile.build, { transmission: 'ax15' }) }), data);
+  [auto, man].forEach((ctx) => {
+    const st = blank(); st.done = { c9: true, e2: true };
+    const before = E.driveCheck(ctx, data, st).items.filter((i) => /^f/.test(i.step || ''));
+    const steps = new Set(before.map((i) => i.step));
+    E.activeSteps(ctx, data.steps).filter((s) => s.phase === 'F' && s.id !== 'f10').forEach((s) => assert(steps.has(s.id), s.id + ' left undone has no consequence'));
+    const parts = new Set(data.modelParts.map((p) => p.id));
+    before.forEach((i) => assert(parts.has(i.part) && i.part !== 'v8', i.id + ' points at ' + i.part));
+    systemsDone(ctx, st);
+    const after = E.driveCheck(ctx, data, st).items.filter((i) => /^f/.test(i.step || ''));
+    assert.deepStrictEqual(after.map((i) => i.id), [], 'done properly, nothing in the systems is at fault');
+    E.activeSteps(ctx, data.steps).filter((s) => s.phase === 'F').forEach((s) => {
+      const stat = E.stepStatus(Object.assign({}, s, { requires: [] }), st);
+      assert(stat.fastenersOk, s.id + ' fasteners');
+      s.checks.filter((c) => c.type === 'phys').forEach((c) => assert(E.matches(c.needs, E.physCtx(st)), s.id + '/' + c.id));
+    });
+  });
+  // one thing at a time: the fault, the part it lives on, and what it does
+  const ctx = auto, cases = [
+    [(st) => { st.phys.links['inj-5'] = 'off'; }, 'injectors', 'rough', 'harness'],
+    [(st) => { st.phys.links['crank'] = 'off'; }, 'crank', 'nostart', 'harness'],
+    [(st) => { st.phys.links['fuel-return'] = 'off'; }, 'fuel-return', 'fire', 'fuelreg'],
+    [(st) => { st.phys.links['tcable'] = 'off'; }, 'tcable', 'nothrottle', 'throttle'],
+    [(st) => { st.phys.links['nss-plug'] = 'off'; }, 'nss-plug', 'dead', 'cooler'],
+    [(st) => { st.phys.flags.bareFrame = false; }, 'paint', 'electrical', 'pcm'],
+    [(st) => { st.phys.flags.tuned = false; }, 'tune', 'nostart', 'pcm'],
+    [(st) => { st.bolts.f1.hclamps[2].s = 'out'; }, 'f1/hclamps:loose', 'overheat', 'n-rad'],
+    [(st) => { st.bolts.f1.hclamps.forEach((b) => { b.s = 'out'; }); }, 'f1/hclamps:out', 'coolantdump', 'n-rad'],
+    [(st) => { st.bolts.f3.o2s[1].log = []; }, 'f3/o2s:loose', 'limp', 'n-exh'],
+    [(st) => { st.bolts.f6.tbracket.forEach((b) => { b.s = 'out'; }); }, 'f6/tbracket:out', 'stuck', 'throttle'],
+    [(st) => { st.bolts.f11.coolerfit[0].s = 'out'; }, 'f11/coolerfit:loose', 'transfail', 'cooler']
+  ];
+  cases.forEach((c) => {
+    const st = systemsDone(ctx, Object.assign(blank(), { done: { c9: true, e2: true } }));
+    c[0](st);
+    const items = E.driveCheck(ctx, data, st).items.filter((i) => /^f/.test(i.step || ''));
+    assert.deepStrictEqual(items.map((i) => [i.id, i.effect, i.part]), [[c[1], c[2], c[3]]], c[1]);
+  });
+  // a ground strap goes on bare metal, and a mentor who stops mistakes will not let it go on paint
+  const pcm = data.modelParts.find((p) => p.id === 'pcm'), gnd = pcm.links.find((l) => l.id === 'gnd-frame'), st = blank();
+  assert(!E.actOnLink(gnd, st, { type: 'hand' }, true).ok);
+  const sloppy = E.actOnLink(gnd, st, { type: 'hand' }, false);
+  assert(sloppy.ok && sloppy.mishap.id === 'paint');
+  st.phys.flags.bareFrame = true;
+  const good = E.actOnLink(gnd, st, { type: 'hand' }, true);
+  assert(good.ok && !good.mishap);
+  // exhaust flange nuts relax with the first heat cycle like the mounts do
+  const hot = systemsDone(ctx, Object.assign(blank(), { done: { c9: true, e2: true } })), hc = E.heatCycle(data, hot);
+  assert.strictEqual(hc.settled, 6);
+  hot.bolts = hc.bolts; hot.heat = hc.heat;
+  assert(E.driveCheck(ctx, data, hot).items.some((i) => i.id === 'f3/manflange-l:settled' && i.effect === 'loud'));
 });
 
 console.log('\n' + passed + ' tests passed');

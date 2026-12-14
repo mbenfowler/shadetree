@@ -111,10 +111,127 @@
     'Fuel smell and a check-engine lamp.', 'f2');
   rule('v8', 'o2', { any: [off('o2-1'), off('o2-2'), off('o2-3'), off('o2-4')] }, 'risk', 'limp', 'An oxygen sensor is unplugged.',
     'The computer cannot see what it is burning. It runs rich, lights the lamp and holds the power back.', 'f3');
-  rule('v8', 'pcm', off('pcm-main'), 'stop', 'nostart', 'The harness is not plugged into the computer.',
+  rule('v8', 'pcm', { any: [off('pcm-main'), off('pcm-red')] }, 'stop', 'nostart', 'A harness plug is out of the computer.',
     'It cranks all day and never fires.', 'f4');
   rule('v8', 'grounds', { any: [off('gnd-frame'), off('gnd-body')] }, 'risk', 'electrical', 'A ground strap is missing.',
     'The current finds its own way home, through the throttle cable or the gauges. It cuts out when it feels like it.', 'f4');
+
+  // ---------- the systems: every clamp, bracket and plug ----------
+  function unplugged(id, ids, sev, effect, missing, risk, step, when) {
+    rule('v8', id, ids.length === 1 ? off(ids[0]) : { any: ids.map(off) }, sev, effect, missing, risk, step, when);
+  }
+  function flagged(id, cond, sev, effect, missing, risk, step, part) { rule('v8', id, cond, sev, effect, missing, risk, step); rules[rules.length - 1].part = part; }
+  // cooling
+  joint('v8', 'f1/nrad', 'Radiator mounting bolts',
+    ['danger', 'overheat', 'The radiator is standing loose. It falls back into the fan and that is the end of both.'],
+    ['risk', 'overheat', 'The radiator rocks into the fan on the first bump.']);
+  joint('v8', 'f1/fan', 'Fan and shroud bolts',
+    ['danger', 'overheat', 'No fan on the core. Fine while you are moving, boiling the moment you slow down.'],
+    ['risk', 'vibration', 'The fan rattles against the core until it cuts a tube.']);
+  joint('v8', 'f1/hclamps', 'Radiator hose clamps',
+    ['danger', 'coolantdump', 'Nothing holds the hoses on. The first time it builds pressure they blow off.'],
+    ['danger', 'overheat', 'It weeps at the hose ends once it is hot and under pressure. Watch the gauge climb.']);
+  unplugged('fan-plug', ['fan-plug', 'fan-trig'], 'danger', 'overheat', 'The electric fan is not wired up.',
+    'The fan never runs. It overheats the first time you slow down.', 'f1');
+  // fuel
+  joint('v8', 'f2/regbracket', 'Filter and regulator bracket bolts',
+    ['danger', 'fire', 'The regulator hangs on its own lines until a fitting cracks, with the exhaust a hand away.'],
+    ['risk', 'stumble', 'It shakes, a joint weeps and the pressure sags when you ask for power.']);
+  joint('v8', 'f2/fuelclips', 'Fuel line clips',
+    ['danger', 'fire', 'The line sags onto the exhaust and the driveshaft. One of them wins.'],
+    ['risk', 'stumble', 'The line chafes and kinks. It starves when you ask for power.']);
+  unplugged('fuel-feed', ['fuel-feed'], 'stop', 'nostart', 'The feed line from the tank is not on the regulator.',
+    'The pump empties the tank onto the road and the engine gets none of it.', 'f2');
+  unplugged('fuel-return', ['fuel-return'], 'danger', 'fire', 'The return line is not on the regulator.',
+    'The regulator sends its spare fuel out of an open fitting under the Jeep, behind a hot exhaust.', 'f2');
+  // exhaust
+  joint('v8', 'f3/manflange-l', 'Driver-side down pipe nuts',
+    ['risk', 'loud', 'Open exhaust beside the steering shaft. Loud, and it cooks whatever is next to it.'],
+    ['risk', 'loud', 'It blows at the flange. Loud, and it gets worse.']);
+  joint('v8', 'f3/manflange-r', 'Passenger-side down pipe nuts',
+    ['risk', 'loud', 'Open exhaust under the passenger floor. Loud, and the fumes come up through it.'],
+    ['risk', 'loud', 'It blows at the flange. Loud, and it gets worse.']);
+  joint('v8', 'f3/o2s', 'Oxygen sensors',
+    ['risk', 'limp', 'Open holes in the pipe and nothing for the computer to read. It runs rich and holds the power back.'],
+    ['risk', 'limp', 'A sensor that is not seated leaks air past itself and reads lean. The computer adds fuel it does not need.']);
+  joint('v8', 'f3/yclamp', 'Band clamp at the exhaust joint',
+    ['risk', 'loud', 'The two halves of the system are only resting in each other. It blows, then it comes apart.'],
+    ['risk', 'loud', 'It blows at the joint under the floor.']);
+  joint('v8', 'f3/hangers', 'Exhaust hanger bolts',
+    ['risk', 'loud', 'The whole system hangs off the manifolds. A flange cracks and the pipe drags.'],
+    ['risk', 'vibration', 'The pipe knocks on the crossmember and the floor.']);
+  settled('f3/manflange-l', 'Driver-side down pipe nuts', 'loud', 'They have relaxed with the heat. It ticks at the flange, and next time it blows.');
+  settled('f3/manflange-r', 'Passenger-side down pipe nuts', 'loud', 'They have relaxed with the heat. It ticks at the flange, and next time it blows.');
+  // wiring
+  joint('v8', 'f4/pcmbracket', 'Computer bracket bolts',
+    ['risk', 'electrical', 'The computer hangs on its own plugs and shakes them loose.'],
+    ['risk', 'electrical', 'The computer rattles on its bracket until a pin loses contact.']);
+  joint('v8', 'f4/fusebox', 'Fuse block bolts',
+    ['risk', 'electrical', 'The fuse block swings on its wires. A feed works loose and the engine cuts out.'],
+    ['risk', 'electrical', 'The fuse block shakes. Relays chatter and the engine cuts out.']);
+  unplugged('feeds', ['pwr-batt', 'pwr-ign'], 'stop', 'nostart', 'The computer has no power feed.',
+    'It cranks and never fires. The computer is not awake.', 'f4');
+  unplugged('pump-trig', ['pump-trig'], 'stop', 'nostart', 'The fuel pump relay wire is not connected.',
+    'The pump never runs. It cranks and never fires.', 'f4');
+  flagged('paint', { any: [{ 'conn.gnd-frame': 'on', not: { 'flag.bareFrame': true } }, { 'conn.gnd-body': 'on', not: { 'flag.bareBody': true } }] }, 'risk', 'electrical',
+    'A ground strap is bolted down over paint.', 'Paint is an insulator. It works until it is hot or wet, then the engine cuts out.', 'f4', 'pcm');
+  unplugged('injectors', ['inj-1', 'inj-2', 'inj-3', 'inj-4', 'inj-5', 'inj-6', 'inj-7', 'inj-8'], 'risk', 'rough', 'An injector is not plugged in.',
+    'A cylinder with no fuel. It shakes and is down on power.', 'f4');
+  unplugged('coils', ['coil-l', 'coil-r'], 'risk', 'rough', 'A bank of coils is not plugged in.',
+    'Four cylinders with no spark. It barely runs, and it washes those bores with fuel.', 'f4');
+  unplugged('crank', ['crank'], 'stop', 'nostart', 'The crankshaft sensor is not plugged in.',
+    'The computer does not know the engine is turning. No spark, no fuel.', 'f4');
+  unplugged('sensors', ['cam', 'ect', 'knock-plug', 'oilpsi-plug'], 'risk', 'cel', 'An engine sensor is not plugged in.',
+    'It runs on a guess. Check-engine lamp, long cranking, and the fan may run all the time.', 'f4');
+  unplugged('airsense', ['tbody', 'map'], 'risk', 'limp', 'The throttle body or the manifold pressure sensor is not plugged in.',
+    'The computer cannot tell how much air is going in. It holds the power back.', 'f4');
+  unplugged('charging', ['alt-plug', 'alt-b'], 'risk', 'electrical', 'The alternator is not connected.',
+    'Nothing charges the battery. It runs on what is in it, then the gauges dim and it cuts out.', 'f4');
+  unplugged('starter', ['starter-b', 'starter-s'], 'stop', 'dead', 'The starter is not connected.',
+    'Turn the key and nothing happens.', 'f4');
+  flagged('tune', { not: { 'flag.tuned': true } }, 'stop', 'nostart', 'The computer has not been reprogrammed.',
+    'The anti-theft lock is still on. It starts, dies, and then will not start at all.', 'f5', 'pcm');
+  // throttle, gauges, steering, intake
+  joint('v8', 'f6/tbracket', 'Throttle cable bracket bolts',
+    ['danger', 'stuck', 'The pedal pulls the bracket over instead of the throttle, and it hangs open.'],
+    ['risk', 'stuck', 'The bracket shifts under a full pull and the throttle does not snap shut.']);
+  unplugged('tcable', ['tcable'], 'stop', 'nothrottle', 'The throttle cable is not hooked onto the throttle body.',
+    'The pedal does nothing. It idles and that is all.', 'f6');
+  unplugged('senders', ['gauge-oil', 'gauge-temp'], 'risk', 'gaugesdead', 'A gauge sender wire is not connected.',
+    'No oil pressure or temperature reading. You find out by the noise.', 'f7');
+  joint('v8', 'f8/psfit', 'Power steering pressure fittings',
+    ['danger', 'heavysteer', 'The pump empties itself over the exhaust. No assist, and steering fluid burns.'],
+    ['risk', 'heavysteer', 'It sprays at the fitting under pressure. The assist fades as the fluid goes.']);
+  joint('v8', 'f8/psclamp', 'Power steering return hose clamps',
+    ['risk', 'heavysteer', 'The return hose slides off and the pump runs dry.'],
+    ['risk', 'heavysteer', 'It weeps at the return hose. The pump whines and the assist fades.']);
+  joint('v8', 'f9/iclamps', 'Intake tube clamps',
+    ['risk', 'rough', 'The tube falls off. It breathes air nobody measured or filtered.'],
+    ['risk', 'rough', 'It sucks air past a loose joint. Rough idle and no pull.']);
+  unplugged('maf', ['maf'], 'risk', 'limp', 'The airflow sensor is not plugged in.',
+    'The computer guesses the airflow. Lamp on, no power.', 'f9');
+  joint('v8', 'f10/acbolts', 'Compressor mounting bolts',
+    ['danger', 'overheat', 'The compressor hangs on the belt and throws it. That belt also turns the water pump.'],
+    ['risk', 'loud', 'The compressor twists on its bracket. The belt squeals and walks.'], { 'vehicle.hasAC': true });
+  // the automatic
+  joint('v8', 'f11/coolerfit', 'Transmission cooler line fittings',
+    ['danger', 'transfail', 'The transmission pumps its fluid onto the road in the first mile and burns up.'],
+    ['danger', 'transfail', 'It weeps at the fitting. Low fluid, slipping, then no drive.'], AUTO);
+  joint('v8', 'f11/coolermount', 'Transmission cooler bolts',
+    ['risk', 'vibration', 'The cooler hangs on its lines and beats on the grille.'],
+    ['risk', 'vibration', 'The cooler rattles against the radiator.'], AUTO);
+  unplugged('shift-cable', ['shift-cable'], 'stop', 'nomove', 'The shifter cable is not on the transmission.',
+    'The lever moves and the transmission stays wherever it was.', 'f11', AUTO);
+  unplugged('trans-plug', ['trans-plug'], 'risk', 'limp', 'The transmission is not plugged in.',
+    'The computer cannot shift it. One gear, a lamp, and no power.', 'f11', AUTO);
+  unplugged('nss-plug', ['nss-plug'], 'stop', 'dead', 'The neutral safety switch is not plugged in.',
+    'The starter is never told it is safe to crank. Turn the key and nothing happens.', 'f11', AUTO);
+  // the manual
+  joint('v8', 'f11m/slave', 'Slave cylinder bolts',
+    ['stop', 'nomove', 'Nothing pushes the clutch fork. It will not go into gear with the engine running.'],
+    ['danger', 'nomove', 'The cylinder pushes itself off the bellhousing instead of the fork. No clutch.'], MANUAL);
+  unplugged('clutch-line', ['clutch-line'], 'stop', 'nomove', 'The clutch line is not connected.',
+    'The pedal goes to the floor and the clutch stays engaged.', 'f11m', MANUAL);
 
   // the stock rear axle behind the V8: fine on the road, the first thing to break when it is worked hard
   rule('v8', 'd35', {}, 'risk', 'axlesnap', 'The rear axle is still the stock light-duty one.',
@@ -150,7 +267,6 @@
       { check: 'e5/ride', effect: 'vibration', chance: 0.5, risk: 'A shaft measured with the axle hanging is the wrong length. It shakes or binds.' },
       { check: 'f1/clear', effect: 'overheat', chance: 0.35, risk: 'A hose on the belt or the fan gets cut open.' },
       { check: 'f4/fused', effect: 'fire', chance: 0.3, risk: 'An unfused feed that rubs through is a wiring fire.' },
-      { check: 'f5/tuned', effect: 'nostart', chance: 0.9, risk: 'With the anti-theft still on, it starts and dies, or never starts.' },
       { check: 'f6/wot', effect: 'stuck', chance: 0.5, risk: 'A throttle that does not snap shut stays open when you lift.' },
       { check: 'f7/read', effect: 'gaugesdead', chance: 0.8, risk: 'No oil pressure or temperature reading. You find out by the noise.' },
       { check: 'f8/pshose', effect: 'heavysteer', chance: 0.6, risk: 'No power steering, or a hose on the exhaust. Heavy steering and maybe a fire.' },
@@ -179,6 +295,7 @@
       transfail: { symptom: 'A bang, a grinding noise, and no drive.' },
       engineshift: { symptom: 'The engine heaves over. The throttle is jammed open.', caught: 60 },
       stuck: { symptom: 'You lifted off. It did not.', caught: 20 },
+      nothrottle: { symptom: 'The pedal does nothing. It sits at idle.' },
       bang: { symptom: 'A bang from the engine and it stops dead.' },
       panstrike: { symptom: 'A crunch from underneath on the bump. Oil is pouring out.' },
       hoodup: { symptom: 'The hood flies up against the windshield.' },
@@ -196,7 +313,7 @@
       electrical: { symptom: 'The gauges flicker and the engine keeps cutting out.' },
       gaugesdead: { symptom: 'The gauges read nothing.' }
     },
-    settle: ['e2/mounts', 'e4/skid', 'e5/straps'],
+    settle: ['e2/mounts', 'e4/skid', 'e5/straps', 'f3/manflange-l', 'f3/manflange-r'],
     breaks: { shaftdrop: 'shaft', transdrop: 'tmount', transfail: 'trans', coolantdump: 'cooked', overheat: 'cooked', oilloss: 'seized', seize: 'seized', bang: 'seized',
       fire: 'burnt', engineshift: 'mounts', panstrike: 'pan', hoodup: 'hoodbent', axlesnap: 'axle' },
     crash: {

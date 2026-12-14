@@ -192,6 +192,7 @@
       'spark-off': 'Negative first. Always. That spark could have been the battery.',
       'spark-on': 'Positive on first, negative last. Same rule, backwards.',
       hot: 'Battery off before you touch a harness. Computers do not like surprises.',
+      paint: 'Paint is an insulator. Bare, bright metal under every ground.',
       untagged: 'No tag. So in three weeks you will be guessing which plug went where.'
     }
   };
