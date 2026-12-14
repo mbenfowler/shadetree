@@ -19,6 +19,7 @@
     if (!(s && s.profile && s.profile.vehicle && s.profile.donor && s.profile.build)) return null;
     var f = fresh();
     s = Object.assign({}, f, s);
+    if (s.profile.vehicle.model === 'Wrangler TJ') s.profile.vehicle.model = f.profile.vehicle.model;   // the owner's Jeep is a Sport
     s.phys = Object.assign({}, f.phys, s.phys);
     ['done', 'bolts', 'checks', 'bom', 'wear'].forEach(function (k) { if (!s[k] || typeof s[k] !== 'object') s[k] = {}; });
     if (!Array.isArray(s.mishaps)) s.mishaps = [];

@@ -7,7 +7,7 @@
       '4l60e': { name: '4L60E 4-speed automatic (from the donor truck)', type: 'auto', gears: [3.06, 1.63, 1.00, 0.70] }
     },
     transferCases: {
-      np231: { name: 'NP231 part-time', low: 2.72 }
+      np231: { name: 'New Process 231 (NP231J) part-time', low: 2.72 }
     },
     engines: {
       lm7: {
@@ -28,7 +28,7 @@
     },
     defaultProfile: {
       vehicle: {
-        year: 1998, model: 'Wrangler TJ', engine: '4.0L inline six', transmission: 'ax15', transferCase: 'np231',
+        year: 1998, model: 'Wrangler TJ Sport', engine: '4.0L inline six', transmission: 'ax15', transferCase: 'np231',
         frontAxle: 'dana30', rearAxle: 'dana35', axleRatio: 3.07, tireDiameter: 31,
         liftInches: 2, odometer: 150000, hasAC: true, emissions: 'none',
         mods: { sye: false, cvRearShaft: false, swapRadiator: false, electricFan: false }
