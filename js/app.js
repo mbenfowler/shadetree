@@ -326,14 +326,98 @@
   }
 
   // ---------- data check ----------
+  // ---------- findings: figures somebody has checked against a real source ----------
+  // Kept apart from the project, so Reset project does not lose them. They are laid over the drafts every time they change.
+  var FKEY = 'shadetree.findings';
+  var findings = (function () {
+    try { var f = JSON.parse(localStorage.getItem(FKEY)); if (f && f.items && Array.isArray(f.gaps)) return f; } catch (err) { /* start empty */ }
+    return { by: '', items: {}, gaps: [] };
+  })();
+  function findingList() {
+    var mine = Object.keys(findings.items).map(function (id) { return findings.items[id]; });
+    return mine.concat(findings.gaps.map(function (g) { return { kind: 'gap', step: g.step, text: g.text, source: g.source }; }));
+  }
+  function layFindings() { return E.applyFindings(D, (D.verified || []).concat(findingList())); }
+  function saveFindings() { try { localStorage.setItem(FKEY, JSON.stringify(findings)); } catch (err) { /* storage may be off */ } return layFindings(); }
+  function findingsText() {
+    return JSON.stringify({ app: 'shadetree-findings', by: findings.by, saved: new Date().toISOString().slice(0, 10), items: findingList() }, null, 1);
+  }
+  function loadFindingsText(text) {
+    var raw;
+    try { raw = JSON.parse(text); } catch (err) { return 'That is not findings copied from Shadetree.'; }
+    if (!raw || raw.app !== 'shadetree-findings' || !Array.isArray(raw.items)) return 'That is not findings copied from Shadetree.';
+    var n = 0;
+    raw.items.forEach(function (f) {
+      if (!f || !f.kind) return;
+      if (f.kind === 'gap') { if (f.step && f.text && !findings.gaps.some(function (g) { return g.step === f.step && g.text === f.text; })) { findings.gaps.push({ step: f.step, text: f.text, source: f.source || '' }); n++; } }
+      else if (f.key) { findings.items[f.kind + '|' + f.key] = f; n++; }
+    });
+    var r = saveFindings();
+    return n + ' finding' + (n === 1 ? '' : 's') + ' loaded.' + (r.rejected.length ? ' ' + r.rejected.length + ' could not be used.' : '');
+  }
+  layFindings();
+
+  function torqueText(t) { return !t || (t.value == null && !t.stages) ? 'not known' : t.stages ? t.stages.join(', then ') + ' ' + t.unit : t.value + ' ' + t.unit; }
+  // The state of one item: verified by the project, verified by you, entered but not usable yet, or still a draft.
+  function findState(x) {
+    var mine = findings.items[x.kind + '|' + x.key], it = x.item;
+    if (!mine) return it.verified ? ['done', 'verified'] : ['locked', 'draft'];
+    var has = x.kind === 'fastener' ? (mine.text || '') !== '' : (mine.min !== undefined && mine.min !== '') || (mine.max !== undefined && mine.max !== '');
+    var reads = x.kind === 'fastener' ? !!E.parseTorque(mine.text) : mine.min !== '' && mine.max !== '' && Number(mine.min) < Number(mine.max);
+    if (has && !reads) return ['error', x.kind === 'fastener' ? 'cannot read it' : 'needs low and high'];
+    if (has && !mine.source) return ['warning', 'needs a source'];
+    if (has) return ['done', 'verified by you'];
+    return ['warning', 'note only'];
+  }
+  function findRow(x) {
+    var it = x.item, id = x.kind + '|' + x.key, mine = findings.items[id] || {}, st = findState(x);
+    var only = (x.when || {})['build.transmission'] === '4l60e' ? ' (automatic only)' : (x.when || {})['build.transmission'] === 'ax15' ? ' (manual only)' : '';
+    function inp(field, ph, w, num) {
+      return '<input ' + (num ? 'type="number" step="any" ' : 'type="text" ') + 'data-find="' + esc(id) + '" data-field="' + field + '" placeholder="' + esc(ph) + '" value="' + esc(mine[field] === undefined ? '' : mine[field]) +
+        '" style="width:' + w + '" aria-label="' + esc((x.kind === 'fastener' ? it.name : it.label) + ': ' + ph) + '">';
+    }
+    var draft = x.kind === 'fastener' ? it._draft : it._draft, sock = x.kind === 'fastener' ? E.socketById(draft.socket) : null;
+    var head = x.kind === 'fastener' ?
+      '<strong>' + esc(it.name) + '</strong>' + esc(only) + '<br><span class="sub">' + esc(x.stepTitle) + ' &middot; ' + it.qty + ' &times; ' + esc(draft.size) + (sock ? ' &middot; ' + esc(sock.label) : '') +
+        ' &middot; draft: ' + esc(torqueText(draft.torque)) + (it.source && !findings.items[id] ? ' &middot; now ' + esc(torqueText(it.torque)) + ', from ' + esc(it.source) : '') + '</span>' :
+      '<strong>' + esc(it.label) + '</strong>' + esc(only) + '<br><span class="sub">' + esc(x.stepTitle) + ' &middot; draft: ' + draft.min + ' to ' + draft.max + ' ' + esc(it.unit) + '</span>';
+    var fields = x.kind === 'fastener' ? inp('text', 'e.g. 37 lb-ft', '9em') + inp('qty', 'count', '5em', true) : inp('min', 'lowest', '6em', true) + inp('max', 'highest', '6em', true);
+    return '<div class="find"><div class="what">' + head + '</div><div class="fields">' + fields + inp('source', 'manual and page', '13em') +
+      '<span class="fstate">' + badge(st[0], st[1]) + '</span></div></div>';
+  }
   function renderData() {
-    var a = E.dataAudit(D), open = D.rules.filter(function (r) { return r.severity === 'open'; });
-    var html = '<p class="lead">This page is for whoever checks the data against a service manual. The specs were drafted from general knowledge and none have been verified. To fix or confirm one, edit the files in the <code>data</code> folder: set the value, then <code>verified: true</code>.</p>' +
-      '<div class="tiles">' + tile('Specs in the plan', a.total, 'Torque values and measurement limits') +
-      tile('Verified', a.total - a.unverified, 'Checked against a manual') + tile('Missing', a.missing.length, 'No value at all yet') + '</div>';
-    html += '<h2>Missing specs</h2><div class="card">' + a.missing.map(function (m) {
-      return '<div class="rule">' + badge('needs', 'needs spec') + '<strong>' + esc(m.name) + '</strong><p>Step: ' + esc(m.step) + '</p></div>';
-    }).join('') + '</div>';
+    var a = E.dataAudit(D), open = D.rules.filter(function (r) { return r.severity === 'open'; }), items = E.lookupItems(D);
+    var SECT = [['truck', 'Donor truck manual', 'The 2002 full-size GM pickup with the 5.3L V8 and the four-speed automatic.'],
+      ['jeep', 'Jeep manual', 'The 1998 Wrangler with the 4.0L six, the five-speed manual and the part-time transfer case.'],
+      ['kit', 'Swap kit instructions', 'The instruction sheet in the box, or the maker\'s website. These depend on whose kit you buy.'],
+      ['shop', 'General practice', 'Brackets and clamps you add. A standard torque chart for the bolt size, or the clamp maker\'s figure.'],
+      ['reading', 'Readings', 'From the donor truck manual, except where the swap changes them.']];
+    var stepName = {};
+    D.steps.forEach(function (s) { stepName[s.id] = s.title; });
+    var html = '<p class="lead">Every figure in the game was drafted from general knowledge. This page is where they get checked. Look an item up in the source named for its section, type what you find and where you found it, and it is marked verified and used by the game from then on. Write figures the way the manual does: <code>37 lb-ft</code>, <code>15, 37, 74 lb-ft</code>, <code>89 in-lb</code> or <code>50 Nm</code>.</p>' +
+      '<div class="tiles">' + tile('Figures in the plan', a.total, 'Torque values and measurement limits') +
+      tile('Verified', a.total - a.unverified, 'Checked against a real source') + tile('Missing', a.missing.length, 'No value at all yet') + '</div>';
+    SECT.forEach(function (sec) {
+      var rows = items.filter(function (x) { return x.where === sec[0]; });
+      if (!rows.length) return;
+      var left = rows.filter(function (x) { return !x.item.verified; }).length;
+      html += '<h2>' + esc(sec[1]) + ' <span class="sub">&middot; ' + left + ' of ' + rows.length + ' to check</span></h2><p class="sub">' + esc(sec[2]) + '</p><div class="card">' + rows.map(findRow).join('') + '</div>';
+    });
+    var gaps = (D.knownGaps || []).map(function (g) { return { step: g.step, text: g.text, known: true }; }).concat((D.gapReports || []).map(function (g) { return { step: g.step, text: g.text, source: g.source }; }));
+    html += '<h2>What the game leaves out</h2><p class="sub">The plan has not been checked against a real procedure. When the manual has a fastener, a count or a whole job that the game does not, write it down here.</p><div class="card">' +
+      gaps.map(function (g) {
+        var mine = !g.known && findings.gaps.some(function (m) { return m.step === g.step && m.text === g.text; });
+        return '<div class="rule">' + badge(g.known ? 'locked' : 'warning', g.known ? 'known' : 'reported') + '<strong>' + esc(g.step ? stepName[g.step] || g.step : 'Everywhere') + '</strong>' +
+          (mine ? ' <button type="button" data-act="gapdrop" data-step="' + esc(g.step) + '" data-text="' + esc(g.text) + '">Remove</button>' : '') +
+          '<p>' + esc(g.text) + (g.source ? ' <span class="sub">(' + esc(g.source) + ')</span>' : '') + '</p></div>';
+      }).join('') +
+      '<div class="find"><div class="fields"><select id="gapstep" aria-label="Step">' + D.steps.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.title) + '</option>'; }).join('') + '</select>' +
+      '<input type="text" id="gaptext" placeholder="What is missing or different" style="width:24em" aria-label="What is missing or different">' +
+      '<input type="text" id="gapsource" placeholder="manual and page" style="width:13em" aria-label="Source"><button type="button" data-act="gapadd">Add</button></div></div></div>';
+    html += '<h2>Send what you found</h2><p class="sub">Findings are kept in this browser. To make them part of the game for everyone, copy them and send the text to whoever looks after the project. They run one command and the figures are in.</p>' +
+      '<div class="card"><div class="actions"><label>Your name <input type="text" id="findby" value="' + esc(findings.by || '') + '" style="width:12em"></label>' +
+      '<button type="button" class="primary" data-act="findcopy">Copy my findings</button><button type="button" data-act="findload">Load findings from the box</button>' +
+      '<span class="why">' + esc(ui.findMsg || '') + '</span></div><textarea id="findtext" rows="5" style="width:100%" aria-label="Findings text" placeholder="Copied findings appear here. Paste findings here to load them.">' + esc(ui.findText || '') + '</textarea></div>';
     html += '<h2>Open questions to research</h2><div class="card">' + open.map(function (r) {
       return '<div class="rule">' + badge('open', 'open question') + '<strong>' + esc(r.title) + '</strong><p>' + esc(r.detail) + '</p></div>';
     }).join('') + '</div>';
@@ -523,6 +607,19 @@
       render();
       window.scrollTo(0, 0);
       return;
+    } else if (act === 'findcopy') {
+      ui.findText = findingsText();
+      var n1 = findingList().length;
+      ui.findMsg = n1 ? n1 + ' finding' + (n1 === 1 ? '' : 's') + ' in the box. Select it all and copy.' : 'Nothing entered yet.';
+      try { if (navigator.clipboard) navigator.clipboard.writeText(ui.findText).then(function () {}, function () {}); } catch (err) { /* the box still has it */ }
+    } else if (act === 'findload') {
+      ui.findMsg = loadFindingsText(document.getElementById('findtext').value); ui.findText = '';
+    } else if (act === 'gapadd') {
+      var gt = document.getElementById('gaptext').value.trim();
+      if (gt) { findings.gaps.push({ step: document.getElementById('gapstep').value, text: gt, source: document.getElementById('gapsource').value.trim() }); saveFindings(); }
+    } else if (act === 'gapdrop') {
+      findings.gaps = findings.gaps.filter(function (g) { return !(g.step === el.getAttribute('data-step') && g.text === el.getAttribute('data-text')); });
+      saveFindings();
     } else if (act === 'export') {
       exportProject();
       return;
@@ -572,6 +669,18 @@
 
   document.getElementById('app').addEventListener('change', function (e) {
     var el = e.target, a;
+    if (el.id === 'findby') { findings.by = el.value; saveFindings(); return; }
+    if (el.hasAttribute('data-find')) {
+      // update in place: redrawing the page here would throw the cursor out of the row being filled in
+      var fid = el.getAttribute('data-find'), parts = fid.split('|'), rec = findings.items[fid] || { kind: parts[0], key: parts[1] };
+      rec[el.getAttribute('data-field')] = el.value.trim();
+      var empty = ['text', 'qty', 'min', 'max', 'source'].every(function (k) { return rec[k] === undefined || rec[k] === ''; });
+      if (empty) delete findings.items[fid]; else findings.items[fid] = rec;
+      saveFindings();
+      var item = E.lookupItems(D).filter(function (x) { return x.kind + '|' + x.key === fid; })[0], cell = el.closest('.find').querySelector('.fstate');
+      if (item && cell) { var fs2 = findState(item); cell.innerHTML = badge(fs2[0], fs2[1]); }
+      return;
+    }
     if (el.id === 'importfile') {
       var file = el.files && el.files[0];
       if (!file) return;

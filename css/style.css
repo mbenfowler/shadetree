@@ -199,3 +199,8 @@ svg.bolts g.ro { cursor: default; }
 .v3d-diag p { margin: 0 0 6px; }
 .drv-tasks h3 { margin: 10px 0 2px; font-size: 12px; }
 .drv-keys { font-size: 12px; }
+.find { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line); }
+.find:first-child { border-top: 0; }
+.find .what { flex: 1 1 320px; min-width: 0; }
+.find .fields { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.find .fstate { min-width: 9em; }

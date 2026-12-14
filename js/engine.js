@@ -877,6 +877,87 @@
       blocked: level === 'apprentice' && serious, silent: level === 'master', clean: !items.length && !unsure.length };
   }
 
+  // ---------- figures checked against a real source ----------
+  // Reads a torque figure the way a person writes it: "37 lb-ft", "15, 37, 74 ft-lbs", "89 in-lb", "50 Nm".
+  // Returns { value, unit } or { stages, unit } in lb-ft or in-lb, or null if it cannot be read. Torque-plus-angle is not supported.
+  function parseTorque(text) {
+    if (text && typeof text === 'object') {
+      var fine = (text.unit === 'lb-ft' || text.unit === 'in-lb') && (text.value > 0 || (text.stages && text.stages.length && text.stages.every(function (n) { return n > 0; })));
+      return fine ? (text.stages ? { stages: text.stages.slice(), unit: text.unit } : { value: text.value, unit: text.unit }) : null;
+    }
+    var s = String(text == null ? '' : text).toLowerCase();
+    if (/deg|\u00b0|angle|turn/.test(s)) return null;
+    var unit = /in[\s.\-]*lb|lbs?[\s.\-]*in|inch/.test(s) ? 'in-lb' : /\bn[\s.\u00b7\-]*m\b|newton/.test(s) ? 'nm' : /ft|foot|lb/.test(s) ? 'lb-ft' : null;
+    var nums = (s.replace(/(\d),(\d)/g, '$1 $2').match(/\d+(\.\d+)?/g) || []).map(Number).filter(function (n) { return n > 0 && n < 1000; });
+    if (!unit || !nums.length || nums.length > 4) return null;
+    if (unit === 'nm') {
+      var small = nums[nums.length - 1] * 0.7376 < 12;
+      nums = nums.map(function (n) { return Math.round(n * (small ? 8.851 : 0.7376)); });
+      unit = small ? 'in-lb' : 'lb-ft';
+    }
+    return nums.length > 1 ? { stages: nums, unit: unit } : { value: nums[0], unit: unit };
+  }
+  // Everything in the plan that carries a figure someone should check: [{ kind, key, step, stepTitle, when, where, item }].
+  function lookupItems(data) {
+    var list = [];
+    data.steps.forEach(function (s) {
+      (s.fasteners || []).forEach(function (f) {
+        if (!f.remove) list.push({ kind: 'fastener', key: s.id + '/' + f.id, step: s.id, stepTitle: s.title, when: s.when || null, where: f.where || 'truck', item: f });
+      });
+      (s.checks || []).forEach(function (c) {
+        if (c.type === 'measure') list.push({ kind: 'measure', key: s.id + '/' + c.id, step: s.id, stepTitle: s.title, when: s.when || null, where: 'reading', item: c });
+      });
+    });
+    return list;
+  }
+  // Lay findings over the drafts. Safe to call again with a different list: it starts from the drafts each time.
+  // A finding marks its item verified only if it has a figure that can be read and a source.
+  // A different fastener count is recorded (countFound) but not applied: the 3D model has to be changed to match.
+  // Returns { applied, rejected: [{ key, why }] } and sets data.gapReports.
+  function applyFindings(data, findings) {
+    var items = {}, rejected = [], applied = 0, gaps = [];
+    lookupItems(data).forEach(function (x) {
+      var it = x.item;
+      if (!it._draft) {
+        Object.defineProperty(it, '_draft', { value: x.kind === 'fastener' ? { torque: it.torque, size: it.size, socket: it.socket, verified: !!it.verified } :
+          { min: it.min, max: it.max, verified: !!it.verified }, enumerable: false });
+      }
+      Object.assign(it, it._draft);
+      delete it.source; delete it.countFound;
+      items[x.kind + '|' + x.key] = x;
+    });
+    function given(v) { return v !== undefined && v !== null && v !== ''; }
+    (findings || []).forEach(function (f) {
+      if (!f) return;
+      if (f.kind === 'gap') {
+        if (given(f.text) && data.steps.some(function (s) { return s.id === f.step; })) gaps.push({ step: f.step, text: String(f.text), source: f.source || '', by: f.by || '' });
+        else rejected.push({ key: f.step, why: 'no such step, or nothing written' });
+        return;
+      }
+      var x = items[f.kind + '|' + f.key];
+      if (!x) { rejected.push({ key: f.key, why: 'the game has no such item' }); return; }
+      var it = x.item, ok = false;
+      if (x.kind === 'fastener') {
+        var fig = given(f.torque) ? f.torque : f.text, t = parseTorque(fig);
+        if (given(fig) && !t) { rejected.push({ key: f.key, why: 'cannot read the torque figure' }); return; }
+        if (t) { it.torque = t; ok = true; }
+        if (given(f.size)) it.size = String(f.size);
+        if (given(f.socket) && socketById(String(f.socket))) it.socket = String(f.socket);
+        if (given(f.qty) && Number(f.qty) > 0 && Number(f.qty) !== it.qty) it.countFound = Number(f.qty);
+      } else {
+        var lo = Number(f.min), hi = Number(f.max);
+        if (given(f.min) || given(f.max)) {
+          if (!given(f.min) || !given(f.max) || isNaN(lo) || isNaN(hi) || lo >= hi) { rejected.push({ key: f.key, why: 'needs a lowest and a highest reading' }); return; }
+          it.min = lo; it.max = hi; ok = true;
+        }
+      }
+      if (given(f.source)) it.source = String(f.source);
+      if (ok && given(f.source)) { it.verified = true; applied++; }
+    });
+    data.gapReports = gaps;
+    return { applied: applied, rejected: rejected };
+  }
+
   // ---------- how much of the data still needs a human check ----------
   function dataAudit(data) {
     var total = 0, missing = [], unverified = 0;
@@ -917,6 +998,7 @@
     BREAKER_AT: BREAKER_AT, MINUTES: MINUTES, SOAK_MINUTES: SOAK_MINUTES, REPAIR: REPAIR, physCtx: physCtx, jointFaults: jointFaults,
     actOnBolt: actOnBolt, evaluateGroup: evaluateGroup, faultText: faultText, repairBolt: repairBolt, boltHost: boltHost, canLift: canLift, testRun: testRun,
     applyTorque: applyTorque, groupComplete: groupComplete, checkResult: checkResult, stepStatus: stepStatus,
+    parseTorque: parseTorque, lookupItems: lookupItems, applyFindings: applyFindings,
     driveCtx: driveCtx, driveCheck: driveCheck, cfgOf: cfgOf, damagePart: damagePart, damageList: damageList, repairDamage: repairDamage, heatCycle: heatCycle, evaluateWear: evaluateWear, buildBom: buildBom, projectIssues: projectIssues, dataAudit: dataAudit
   };
 });

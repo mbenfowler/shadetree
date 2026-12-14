@@ -4,8 +4,11 @@ const E = require('../js/engine.js');
 const data = Object.assign({}, require('../data/platform.js'), require('../data/swap.js'), require('../data/steps.js'), require('../data/model.js'));
 require('../data/bench.js'); // adds the engine sub-parts to data.modelParts
 Object.assign(data, require('../data/drive.js'));
+Object.assign(data, require('../data/verified.js'));
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
+// The plan as drafted, without the project's record of checked figures laid over it.
+function draftSteps() { E.applyFindings(data, []); const s = clone(data.steps); E.applyFindings(data, data.verified); return s; }
 let passed = 0;
 function test(name, fn) { fn(); passed++; console.log('ok  ' + name); }
 
@@ -433,10 +436,15 @@ test('reuse-or-replace recommendations', () => {
 });
 
 test('data audit counts missing specs', () => {
-  const a = E.dataAudit(data);
+  // the drafts alone: nothing is verified until a finding with a source says so
+  const drafts = { steps: draftSteps() };
+  const a = E.dataAudit(drafts);
   assert(a.total > 20);
   assert(a.missing.length >= 3);
   assert.strictEqual(a.unverified, a.total);
+  // with the project's record laid over them, exactly the recorded figures count
+  const now = E.dataAudit(data), on = data.verified.filter((f) => f.kind !== 'gap').length;
+  assert.strictEqual(now.unverified, now.total - on);
 });
 
 test('3D parts follow the plan', () => {
@@ -755,6 +763,73 @@ test('systems: undone work shows up on the road, done work does not', () => {
   assert.strictEqual(hc.settled, 6);
   hot.bolts = hc.bolts; hot.heat = hc.heat;
   assert(E.driveCheck(ctx, data, hot).items.some((i) => i.id === 'f3/manflange-l:settled' && i.effect === 'loud'));
+});
+
+test('a torque figure is read the way a person writes it', () => {
+  assert.deepStrictEqual(E.parseTorque('37 lb-ft'), { value: 37, unit: 'lb-ft' });
+  assert.deepStrictEqual(E.parseTorque('37 ft. lbs.'), { value: 37, unit: 'lb-ft' });
+  assert.deepStrictEqual(E.parseTorque('15, 37, 74 lb-ft'), { stages: [15, 37, 74], unit: 'lb-ft' });
+  assert.deepStrictEqual(E.parseTorque('44 then 89 in-lb'), { stages: [44, 89], unit: 'in-lb' });
+  assert.deepStrictEqual(E.parseTorque('89 inch pounds'), { value: 89, unit: 'in-lb' });
+  assert.deepStrictEqual(E.parseTorque('50 Nm'), { value: 37, unit: 'lb-ft' });
+  assert.deepStrictEqual(E.parseTorque('10 N\u00b7m'), { value: 89, unit: 'in-lb' });
+  assert.deepStrictEqual(E.parseTorque({ value: 18, unit: 'lb-ft' }), { value: 18, unit: 'lb-ft' });
+  ['', '37', 'tight', '22 lb-ft plus 90 degrees', '0 lb-ft', null, { value: 5, unit: 'stone' }].forEach((bad) => assert.strictEqual(E.parseTorque(bad), null, String(bad)));
+});
+
+test('findings are laid over the drafts, and only a figure with a source counts as verified', () => {
+  const d = { steps: draftSteps() }, before = E.dataAudit(d);
+  const conv = () => d.steps.find((s) => s.id === 'e1').fasteners.find((f) => f.id === 'conv');
+  const gap = () => d.steps.find((s) => s.id === 'e1').checks.find((c) => c.id === 'gap');
+  let r = E.applyFindings(d, [
+    { kind: 'fastener', key: 'e1/conv', text: '46 ft-lbs', qty: 3, source: 'Truck manual, transmission section' },
+    { kind: 'fastener', key: 'e4/skid', text: '55 lb-ft', qty: 8, source: 'Jeep manual' },
+    { kind: 'fastener', key: 'b9/plugs', text: '11 lb-ft' },
+    { kind: 'measure', key: 'e1/gap', min: 0.125, max: 0.1875, source: 'Converter maker' },
+    { kind: 'gap', step: 'e2', text: 'Starter: two bolts.', source: 'Truck manual' },
+    { kind: 'fastener', key: 'e1/nothing', text: '10 lb-ft', source: 'x' },
+    { kind: 'fastener', key: 'b1/drain', text: 'snug', source: 'x' },
+    { kind: 'measure', key: 'g2/fuel', min: 60, source: 'x' }
+  ]);
+  assert.strictEqual(r.applied, 3);
+  assert.deepStrictEqual(r.rejected.map((x) => x.key), ['e1/nothing', 'b1/drain', 'g2/fuel']);
+  assert.deepStrictEqual(conv().torque, { value: 46, unit: 'lb-ft' });
+  assert(conv().verified && conv().source && conv().countFound === undefined);
+  const skid = d.steps.find((s) => s.id === 'e4').fasteners[0];
+  assert(skid.verified && skid.qty === 6 && skid.countFound === 8, 'a different count is recorded, not applied');
+  const plugs = d.steps.find((s) => s.id === 'b9').fasteners[0];
+  assert(!plugs.verified, 'no source, not verified');
+  assert(gap().verified && gap().min === 0.125);
+  assert.deepStrictEqual(d.gapReports.map((g) => g.step), ['e2']);
+  const after = E.dataAudit(d);
+  assert.strictEqual(after.unverified, before.unverified - 3);
+  assert.strictEqual(after.missing.length, before.missing.length - 1, 'the skid plate bolts had no figure at all');
+  // a torque wrench set to the found figure now does the job
+  const g = E.activeSteps(E.buildContext(data.defaultProfile, data), d.steps).find((s) => s.id === 'e1').fasteners.find((f) => f.id === 'conv');
+  assert.deepStrictEqual(g.torque, { value: 46, unit: 'lb-ft' });
+  // take the findings away and the drafts are back
+  r = E.applyFindings(d, []);
+  assert.deepStrictEqual(conv().torque, { value: 47, unit: 'lb-ft' });
+  assert(!conv().verified && !conv().source && !skid.verified && skid.torque === null && gap().min === 0.06);
+  assert.deepStrictEqual(E.dataAudit(d), before);
+});
+
+test('every figure has a place to look it up, and the project record only holds findings the game can use', () => {
+  const items = E.lookupItems(data), keys = new Set();
+  assert(items.length >= 50);
+  items.forEach((x) => {
+    assert(['truck', 'jeep', 'kit', 'shop', 'reading'].includes(x.where), x.key);
+    assert(!keys.has(x.kind + '|' + x.key), 'two items share ' + x.key); keys.add(x.kind + '|' + x.key);
+  });
+  ['kit', 'jeep', 'shop'].forEach((w) => assert(items.some((x) => x.where === w), w));
+  const stepIds = new Set(data.steps.map((s) => s.id));
+  data.knownGaps.forEach((g) => assert(g.text && (g.step === null || stepIds.has(g.step)), 'known gap names unknown step ' + g.step));
+  const ingest = require('../tools/ingest.js'), res = ingest.check(data.verified);
+  assert.deepStrictEqual(res.bad, [], 'data/verified.js holds a finding the game cannot use');
+  const merged = ingest.merge([{ kind: 'fastener', key: 'e1/conv', text: '40 lb-ft', source: 'a' }, { kind: 'gap', step: 'e2', text: 'Starter', source: 'a' }],
+    [{ kind: 'fastener', key: 'e1/conv', text: '46 lb-ft', source: 'b' }, { kind: 'gap', step: 'e2', text: 'starter ', source: 'b' }, { kind: 'gap', step: 'e2', text: 'Heat shield', source: 'b' }]);
+  assert.deepStrictEqual(merged.map((f) => f.text), ['46 lb-ft', 'starter ', 'Heat shield'], 'a later finding replaces the earlier one for the same item');
+  assert.deepStrictEqual(ingest.check([{ kind: 'fastener', key: 'e1/conv', text: '46 lb-ft' }]).bad.map((b) => b.why), ['no source given']);
 });
 
 console.log('\n' + passed + ' tests passed');

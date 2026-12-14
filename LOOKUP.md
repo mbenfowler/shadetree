@@ -1,12 +1,14 @@
 # Lookup list
 
-Every figure in the game was drafted from general knowledge and is unverified. This is the list of what to check, grouped by where to look.
+Every figure in the game was drafted from general knowledge. This is the list of what is still to check, grouped by where to look.
 
-**How to use it.** Find each item in the source named for its section, write what you find in the **Found** column and where you found it in **Source** (manual name and page, or the instruction sheet). Paste the filled-in rows back in any form and they will be entered and marked verified. A figure that matches the draft still counts: write it down.
+**The quick way is in the game.** Open the Data check tab: it has this same list with a box beside each item. Type what you find and where you found it, and the game uses it from then on. Press **Copy my findings** and send the text to whoever looks after the project.
+
+**To make sent findings part of the project:** save the text to a file and run `node tools/ingest.js <file>`. It checks each finding, adds the good ones to `data/verified.js` and writes this list again.
 
 Facts such as a torque figure or a thread size are free to record. Do not copy a manual's wording or drawings.
 
-50 of 50 figures still need checking. Regenerate this file with `node tools/lookup.js`.
+50 of 50 figures still need checking.
 
 ## Donor truck manual
 
@@ -103,7 +105,7 @@ From the donor truck manual, except where the swap changes them.
 
 ## On the Jeep itself
 
-Nobody has to look these up: they are read off the vehicle. The game currently assumes the values shown.
+Nobody has to look these up: they are read off the vehicle. The game currently assumes the values shown. Change them in the Garage tab.
 
 | Item | Assumed | Actual |
 |---|---|---|
@@ -117,3 +119,77 @@ Nobody has to look these up: they are read off the vehicle. The game currently a
 | Emissions inspection required where it is registered | no | |
 
 Socket sizes are also drafts. When a wrench goes on a real fastener and the size differs from this list, note it.
+
+# What the game leaves out
+
+The list above only covers what the game already contains. Nobody has checked the plan against a real procedure, so this second pass goes the other way: read the manual's procedure for each job and note what it has that the game does not.
+
+For each step, open the matching removal or installation procedure and fill in the row. In the game this is the **What the game leaves out** box on the Data check tab.
+
+| Step | Fasteners the game has | Count in the manual | Anything the manual has that the game does not |
+|---|---|---|---|
+| Engine onto the stand, oil drained | Oil drain plug × 1 | | |
+| Exhaust manifolds off | none | | |
+| Intake manifold off | none | | |
+| Knock sensors, valley cover and oil pressure sensor | Valley cover bolts × 10; Knock sensors × 2; Oil pressure sensor × 1 | | |
+| Intake manifold back on | Intake manifold bolts × 10 | | |
+| Rear main seal | none | | |
+| Oil pan checked or swapped | Oil pan bolts × 10; Oil pan to rear cover bolts × 2 | | |
+| Water pump and thermostat | Water pump bolts × 6 | | |
+| Spark plugs | Spark plugs × 8 | | |
+| Exhaust manifolds back on | Driver-side manifold bolts × 6; Passenger-side manifold bolts × 6 | | |
+| Flexplate (automatic only) | Flexplate bolts × 6 | | |
+| Flywheel and clutch (manual only) | Flywheel bolts × 6; Pressure plate bolts × 6 | | |
+| Mount plates onto the block | Mount plate to block bolts × 8 | | |
+| Make the Jeep safe to work on | none | | |
+| Have the air conditioning emptied (with air conditioning) | none | | |
+| Relieve fuel pressure and disconnect the line | none | | |
+| Drain coolant, remove radiator and fan | Radiator mounting bolts × 4 | | |
+| Label and unplug the engine wiring | none | | |
+| Exhaust off | Exhaust flange nuts at the manifold × 2 | | |
+| Driveshafts out | Rear driveshaft strap bolts × 4; Front driveshaft strap bolts × 4 | | |
+| Transfer case and transmission out | Transfer case mounting nuts × 6; Gearbox to engine bolts × 6 | | |
+| Engine out | Engine mount through-bolts × 2 | | |
+| Clean and inspect the bay | Old frame bracket bolts × 4 | | |
+| Mock-up: set engine position | none | | |
+| Finish the frame mounts | Frame bracket bolts (bolt-on kits only) × 4 | | |
+| Seat the torque converter and join the transmission (automatic only) | Transmission to engine bolts × 6; Torque converter bolts × 3 | | |
+| Adapter bellhousing and gearbox on (manual only) | Bellhousing to engine bolts × 6 | | |
+| Engine and transmission into the Jeep | Engine mount through-bolts × 2 | | |
+| Transfer case: new input gear, then install (automatic only) | Transfer case mounting nuts × 6 | | |
+| Transfer case back on (manual only) | Transfer case mounting nuts × 6 | | |
+| Transmission mount and skid plate | Skid plate to frame bolts × 6 | | |
+| Measure for and fit the driveshafts | U-joint strap bolts × 8 | | |
+| Cooling system | Radiator mounting bolts × 4; Electric fan and shroud bolts × 4; Radiator hose clamps × 4 | | |
+| Fuel system | Filter and regulator bracket bolts × 2; Fuel line clips along the frame rail × 4 | | |
+| Exhaust | Down pipe to manifold nuts, driver side × 3; Down pipe to manifold nuts, passenger side × 3; Oxygen sensors × 4; Band clamp where the two sides join × 2; Exhaust hanger bolts × 3 | | |
+| Engine wiring | Computer bracket bolts × 3; Fuse and relay block bolts × 2 | | |
+| Computer programmed | none | | |
+| Throttle | Throttle cable bracket bolts × 2 | | |
+| Gauges | none | | |
+| Power steering | Pressure hose fittings × 2; Return hose clamps × 2 | | |
+| Air intake | Intake tube clamps × 3 | | |
+| Air conditioning (with air conditioning) | Compressor mounting bolts × 3; Hose block bolts at the compressor × 2 | | |
+| Shifter and cooler lines (automatic only) | Transmission cooler mounting bolts × 2; Cooler line fittings at the transmission × 2 | | |
+| Clutch hydraulics (manual only) | Slave cylinder bolts × 2 | | |
+| Fill every fluid | none | | |
+| Checks before first start | none | | |
+| First start | none | | |
+| Scan for fault codes | none | | |
+| Shakedown | none | | |
+| Inspection | none | | |
+
+## Already known to be missing or simplified
+
+- Fastener counts are estimates. Count the real ones for every group.
+- **Knock sensors, valley cover and oil pressure sensor:** Valve covers, coil brackets and the front and rear engine covers are never opened or checked.
+- **Water pump and thermostat:** Thermostat housing bolts, and the thermostat rating, are not in the game.
+- **Spark plugs:** Spark plug gap is not checked.
+- **Mount plates onto the block:** The alternator, power steering pump and belt tensioner are treated as already on the engine. Their bolts and the belt routing are not in the game.
+- **Flywheel and clutch:** Pilot bearing and clutch alignment are one tick, not work.
+- **Engine and transmission into the Jeep:** The starter and its bolts are not fitted as a job.
+- **Transfer case: new input gear, then install:** Splitting the transfer case to change the input gear is one step. The case bolts, the gear and the seals are not modelled.
+- **Transmission mount and skid plate:** The transmission mount and crossmember bolts are folded into the skid plate. Modifying the plate is not modelled.
+- **Measure for and fit the driveshafts:** Fitting the slip-yoke eliminator is not a job in the game.
+- **Engine wiring:** Thinning the donor harness (which wires stay and which go) is not modelled. That needs the pinouts for both computer plugs.
+- **Fill every fluid:** Fluid types and capacities are not in the game.

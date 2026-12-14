@@ -1,74 +1,58 @@
-/* Writes LOOKUP.md: every figure in the game that still needs checking against a real source, grouped by where to look it up.
+/* Writes LOOKUP.md: every figure in the game that still needs checking against a real source, grouped by where to look it up,
+   and a second pass for finding what the game leaves out. Items already on record in data/verified.js drop off the list.
    Run: node tools/lookup.js */
 const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
-const platform = require(path.join(root, 'data/platform.js'));
-const { steps } = require(path.join(root, 'data/steps.js'));
 const E = require(path.join(root, 'js/engine.js'));
+const platform = require(path.join(root, 'data/platform.js'));
+const stepData = require(path.join(root, 'data/steps.js'));
+const { verified } = require(path.join(root, 'data/verified.js'));
+const data = { steps: stepData.steps };
+E.applyFindings(data, verified);
 
-// Where each figure is most likely to be found. Anything not listed falls under the donor truck manual.
-const KIT = ['b11m/pp', 'b12/plates', 'd2/frame', 'e2/mounts', 'e1m/bellm', 'f1/nrad', 'f1/fan', 'f2/regbracket'];
-const JEEP = ['e3/tcase', 'e3m/tcasem', 'e4/skid', 'e5/straps', 'f11m/slave'];
-const SHOP = ['f1/hclamps', 'f8/psclamp', 'f9/iclamps', 'f2/fuelclips', 'f4/pcmbracket', 'f4/fusebox', 'f6/tbracket', 'f3/hangers', 'f3/yclamp', 'f11/coolermount'];
 const SECTIONS = [
-  { id: 'truck', title: 'Donor truck manual', where: 'Look under the 2002 full-size GM pickup with the 5.3L V8 and the four-speed automatic. Engine figures are in the engine mechanical section; the rest are under their own systems.' },
-  { id: 'jeep', title: 'Jeep manual', where: 'Look under the 1998 Wrangler with the 4.0L six, the five-speed manual and the part-time transfer case.' },
-  { id: 'kit', title: 'Swap kit instructions', where: 'These depend on whose mounts, adapter, radiator and regulator you buy. The figure is on the instruction sheet that comes in the box, or on the maker\'s website.' },
-  { id: 'shop', title: 'General practice', where: 'No manual lists these: they are brackets and clamps you add. Use a standard torque chart for the bolt size and grade, or the clamp maker\'s figure.' }
+  ['truck', 'Donor truck manual', 'Look under the 2002 full-size GM pickup with the 5.3L V8 and the four-speed automatic. Engine figures are in the engine mechanical section; the rest are under their own systems.'],
+  ['jeep', 'Jeep manual', 'Look under the 1998 Wrangler with the 4.0L six, the five-speed manual and the part-time transfer case.'],
+  ['kit', 'Swap kit instructions', 'These depend on whose mounts, adapter, radiator and regulator you buy. The figure is on the instruction sheet that comes in the box, or on the maker\'s website.'],
+  ['shop', 'General practice', 'No manual lists these: they are brackets and clamps you add. Use a standard torque chart for the bolt size and grade, or the clamp maker\'s figure.']
 ];
-function sectionOf(key) { return KIT.includes(key) ? 'kit' : JEEP.includes(key) ? 'jeep' : SHOP.includes(key) ? 'shop' : 'truck'; }
-function torque(f) {
-  if (!f.torque || (f.torque.value == null && !f.torque.stages)) return 'not known';
-  return f.torque.stages ? f.torque.stages.join(', then ') + ' ' + f.torque.unit : f.torque.value + ' ' + f.torque.unit;
-}
-function only(step) {
-  const w = step.when || {};
+function torque(t) { return !t || (t.value == null && !t.stages) ? 'not known' : t.stages ? t.stages.join(', then ') + ' ' + t.unit : t.value + ' ' + t.unit; }
+function only(when) {
+  const w = when || {};
   return w['build.transmission'] === '4l60e' ? ' (automatic only)' : w['build.transmission'] === 'ax15' ? ' (manual only)' : w['vehicle.hasAC'] ? ' (with air conditioning)' : '';
 }
 
-const rows = { truck: [], jeep: [], kit: [], shop: [] }, measures = [];
-let total = 0, verified = 0;
-steps.forEach((s) => {
-  (s.fasteners || []).forEach((f) => {
-    if (f.remove) return;
-    total++;
-    if (f.verified) { verified++; return; }
-    const sock = E.socketById(f.socket);
-    rows[sectionOf(s.id + '/' + f.id)].push(`| ${f.name}${only(s)} | ${s.title} | ${f.qty} | ${f.size} | ${sock ? sock.label : ''} | ${torque(f)} | | |`);
-  });
-  (s.checks || []).filter((c) => c.type === 'measure').forEach((c) => {
-    total++;
-    if (c.verified) { verified++; return; }
-    measures.push(`| ${c.label}${only(s)} | ${s.title} | ${c.min} to ${c.max} ${c.unit} | | |`);
-  });
-});
-
-const v = platform.defaultProfile.vehicle, t = platform.transmissions, tc = platform.transferCases;
+const items = E.lookupItems(data), todo = items.filter((x) => !x.item.verified);
 let out = `# Lookup list
 
-Every figure in the game was drafted from general knowledge and is unverified. This is the list of what to check, grouped by where to look.
+Every figure in the game was drafted from general knowledge. This is the list of what is still to check, grouped by where to look.
 
-**How to use it.** Find each item in the source named for its section, write what you find in the **Found** column and where you found it in **Source** (manual name and page, or the instruction sheet). Paste the filled-in rows back in any form and they will be entered and marked verified. A figure that matches the draft still counts: write it down.
+**The quick way is in the game.** Open the Data check tab: it has this same list with a box beside each item. Type what you find and where you found it, and the game uses it from then on. Press **Copy my findings** and send the text to whoever looks after the project.
+
+**To make sent findings part of the project:** save the text to a file and run \`node tools/ingest.js <file>\`. It checks each finding, adds the good ones to \`data/verified.js\` and writes this list again.
 
 Facts such as a torque figure or a thread size are free to record. Do not copy a manual's wording or drawings.
 
-${total - verified} of ${total} figures still need checking. Regenerate this file with \`node tools/lookup.js\`.
+${todo.length} of ${items.length} figures still need checking.
 
 `;
 SECTIONS.forEach((sec) => {
-  if (!rows[sec.id].length) return;
-  out += `## ${sec.title}\n\n${sec.where}\n\n| Fastener | Step | Qty | Size (draft) | Socket (draft) | Torque (draft) | Found | Source |\n|---|---|---|---|---|---|---|---|\n${rows[sec.id].join('\n')}\n\n`;
+  const rows = todo.filter((x) => x.where === sec[0]);
+  if (!rows.length) return;
+  out += `## ${sec[1]}\n\n${sec[2]}\n\n| Fastener | Step | Qty | Size (draft) | Socket (draft) | Torque (draft) | Found | Source |\n|---|---|---|---|---|---|---|---|\n` +
+    rows.map((x) => {
+      const f = x.item, sock = E.socketById(f.socket);
+      return `| ${f.name}${only(x.when)} | ${x.stepTitle} | ${f.qty} | ${f.size} | ${sock ? sock.label : ''} | ${torque(f.torque)} | | |`;
+    }).join('\n') + '\n\n';
 });
-out += `## Readings
-
-From the donor truck manual, except where the swap changes them.
-
-| Reading | Step | Range (draft) | Found | Source |
-|---|---|---|---|---|
-${measures.join('\n')}
-
-## Gearing
+const readings = todo.filter((x) => x.where === 'reading');
+if (readings.length) {
+  out += `## Readings\n\nFrom the donor truck manual, except where the swap changes them.\n\n| Reading | Step | Range (draft) | Found | Source |\n|---|---|---|---|---|\n` +
+    readings.map((x) => `| ${x.item.label}${only(x.when)} | ${x.stepTitle} | ${x.item.min} to ${x.item.max} ${x.item.unit} | | |`).join('\n') + '\n\n';
+}
+const v = platform.defaultProfile.vehicle, t = platform.transmissions, tc = platform.transferCases;
+out += `## Gearing
 
 | Item | Draft | Found | Source |
 |---|---|---|---|
@@ -78,7 +62,7 @@ ${measures.join('\n')}
 
 ## On the Jeep itself
 
-Nobody has to look these up: they are read off the vehicle. The game currently assumes the values shown.
+Nobody has to look these up: they are read off the vehicle. The game currently assumes the values shown. Change them in the Garage tab.
 
 | Item | Assumed | Actual |
 |---|---|---|
@@ -92,6 +76,23 @@ Nobody has to look these up: they are read off the vehicle. The game currently a
 | Emissions inspection required where it is registered | ${v.emissions === 'none' ? 'no' : 'yes'} | |
 
 Socket sizes are also drafts. When a wrench goes on a real fastener and the size differs from this list, note it.
-`;
+
+# What the game leaves out
+
+The list above only covers what the game already contains. Nobody has checked the plan against a real procedure, so this second pass goes the other way: read the manual's procedure for each job and note what it has that the game does not.
+
+For each step, open the matching removal or installation procedure and fill in the row. In the game this is the **What the game leaves out** box on the Data check tab.
+
+| Step | Fasteners the game has | Count in the manual | Anything the manual has that the game does not |
+|---|---|---|---|
+${data.steps.filter((s) => 'BCDEFG'.includes(s.phase)).map((s) => {
+    const fs2 = (s.fasteners || []).map((f) => `${f.name} × ${f.qty}`).join('; ') || 'none';
+    return `| ${s.title}${only(s.when)} | ${fs2} | | |`;
+  }).join('\n')}
+
+## Already known to be missing or simplified
+
+${stepData.knownGaps.map((g) => `- ${g.step ? '**' + data.steps.find((s) => s.id === g.step).title + ':** ' : ''}${g.text}`).join('\n')}
+${(data.gapReports || []).length ? '\n## Reported\n\n' + data.gapReports.map((g) => `- **${data.steps.find((s) => s.id === g.step).title}:** ${g.text}${g.source ? ' (' + g.source + ')' : ''}`).join('\n') + '\n' : ''}`;
 fs.writeFileSync(path.join(root, 'LOOKUP.md'), out);
-console.log('LOOKUP.md: ' + (total - verified) + ' of ' + total + ' to check');
+console.log('LOOKUP.md: ' + todo.length + ' of ' + items.length + ' to check');

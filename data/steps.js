@@ -355,8 +355,12 @@
   // Things that must physically happen on the 3D engine before a step can be ticked off.
   var MUST_COME_OFF = { b2: [['e-exh-l', 'Driver-side manifold lifted off the engine'], ['e-exh-r', 'Passenger-side manifold lifted off the engine']],
     b3: [['e-intake', 'Intake manifold lifted off the engine']] };
+  // Where each figure is most likely to be found. Anything not listed is in the donor truck's manual.
+  var WHERE = { kit: ['pp', 'plates', 'frame', 'mounts', 'bellm', 'nrad', 'fan', 'regbracket'], jeep: ['tcase', 'tcasem', 'skid', 'straps', 'slave'],
+    shop: ['hclamps', 'psclamp', 'iclamps', 'fuelclips', 'pcmbracket', 'fusebox', 'tbracket', 'hangers', 'yclamp', 'coolermount'] };
   steps.forEach(function (s) {
     (s.fasteners || []).forEach(function (f) {
+      Object.keys(WHERE).forEach(function (w) { if (WHERE[w].indexOf(f.id) !== -1) f.where = w; });
       if (SOCKET[f.id]) f.socket = SOCKET[f.id];
       if (HAND_START[f.id]) f.handStart = true;
       if (PREP[f.id]) f.prep = true;
@@ -367,7 +371,22 @@
     });
   });
 
-  var data = { phases: phases, steps: steps };
+  // What the game is already known to leave out or simplify. Nobody has checked the plan against a real procedure yet, so expect more.
+  var knownGaps = [
+    { step: null, text: 'Fastener counts are estimates. Count the real ones for every group.' },
+    { step: 'b4', text: 'Valve covers, coil brackets and the front and rear engine covers are never opened or checked.' },
+    { step: 'b8', text: 'Thermostat housing bolts, and the thermostat rating, are not in the game.' },
+    { step: 'b9', text: 'Spark plug gap is not checked.' },
+    { step: 'b12', text: 'The alternator, power steering pump and belt tensioner are treated as already on the engine. Their bolts and the belt routing are not in the game.' },
+    { step: 'b11m', text: 'Pilot bearing and clutch alignment are one tick, not work.' },
+    { step: 'e2', text: 'The starter and its bolts are not fitted as a job.' },
+    { step: 'e3', text: 'Splitting the transfer case to change the input gear is one step. The case bolts, the gear and the seals are not modelled.' },
+    { step: 'e4', text: 'The transmission mount and crossmember bolts are folded into the skid plate. Modifying the plate is not modelled.' },
+    { step: 'e5', text: 'Fitting the slip-yoke eliminator is not a job in the game.' },
+    { step: 'f4', text: 'Thinning the donor harness (which wires stay and which go) is not modelled. That needs the pinouts for both computer plugs.' },
+    { step: 'g1', text: 'Fluid types and capacities are not in the game.' }
+  ];
+  var data = { phases: phases, steps: steps, knownGaps: knownGaps };
   root.SwapData = root.SwapData || {};
   Object.assign(root.SwapData, data);
   if (typeof module !== 'undefined' && module.exports) module.exports = data;

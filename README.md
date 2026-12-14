@@ -27,6 +27,8 @@ To correct or confirm a spec, edit the file in `data/`, then set `verified: true
 | `data/model.js` | The schematic 3D model: each part as boxes, cylinders and tubes |
 | `data/bench.js` | The V8 split into sub-parts, with a 3D position for every bolt in the engine-on-the-stand steps |
 | `js/app.js` | The interface |
+| `data/verified.js` | Figures checked against a real source, laid over the drafts. Written by `tools/ingest.js` |
+| `tools/` | `lookup.js` writes `LOOKUP.md`; `ingest.js` takes findings copied from the app into the project |
 | `data/drive.js` | What each unfinished job does once the Jeep is driven: game rules, not measurements |
 | `js/view3d.js` | The 3D vehicle view |
 | `js/drive.js` | The driving test: yard, garage, road and the Jeep |
@@ -62,6 +64,18 @@ Socket sizes, seized bolts, symptoms, minutes and dollar figures are game drafts
 - **Connections** are the coloured balls on the model: battery cables, harness plugs, hoses, the fuel line, ground straps, oxygen sensors. Click them with Hand; Number tape tags a plug first. Doing one unsafely (positive cable first, a hose before draining, a fuel line under pressure) is a mishap that costs time and points. A part will not lift out while anything is still connected to it.
 - **Mock-up** is a view of its own. Move and tilt the engine with the buttons or the arrow keys and Q/E until every clearance is good, then tack the brackets. A bad position can be tacked above the strict mentor level, and is reported later. The clearance numbers are an invented model with real trade-offs, in `data/model.js`.
 - **Scorecard** tab: 100 minus points for time over par, wasted money, repairs, mishaps and faults left in finished steps. Par times and penalties are game values in `js/engine.js`.
+
+## Checking the data
+
+Every figure started as a draft. Getting real ones in takes no code editing:
+
+1. **Look it up.** The Data check tab lists every torque figure and reading, grouped by where to find it: the donor truck's manual, the Jeep's manual, the swap kit's instruction sheet, or general practice. `LOOKUP.md` is the same list on paper. A public library card usually gives free online access to a repair manual database.
+2. **Type it in.** Beside each item: the figure as the manual writes it (`37 lb-ft`, `15, 37, 74 lb-ft`, `89 in-lb`, `50 Nm`), the count if it differs, and the source. With a readable figure and a source the item is verified and the game uses it at once. Findings are kept in the browser, apart from the project, so Reset project does not lose them.
+3. **Report what is missing.** The plan has not been checked against a real procedure. The same tab has a box for anything the manual has that the game does not.
+4. **Send it.** Copy my findings produces one block of text.
+5. **Take it in.** Whoever looks after the project saves that text to a file and runs `node tools/ingest.js <file>`. Each finding is checked against the game data; the good ones go into `data/verified.js`, which is laid over the drafts for everybody, and `LOOKUP.md` is written again without them.
+
+A different fastener count is recorded but not applied, because the 3D model has to change to match. Torque-plus-angle figures are not supported yet. Record facts only: do not copy a manual's wording or drawings.
 
 ## The systems
 
