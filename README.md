@@ -37,14 +37,19 @@ To correct or confirm a spec, edit the file in `data/`, then set `verified: true
 - Diagrams are drawn in code.
 - No vendor part numbers until fitment is confirmed with the vendor.
 
-## How the bench works
+## How the hands-on work happens
 
-On the Vehicle tab, "Engine on the bench" is where the hands-on work happens, in 3D.
+Everything hands-on is done in 3D on the Vehicle tab, in the "Right now" view. The engine is built in "Engine on the bench"; the skid plate, mounts, transmission, transfer case and driveshaft are bolted up in "Whole vehicle".
 
-- **Tool tray:** hand, ratchet, torque wrench, penetrating oil. The ratchet and torque wrench need a socket; the torque wrench needs a setting and a unit.
-- **Bolts have a state:** as found on the donor, out, started by hand, snug, or torqued through one or more passes. They can also be damaged: rounded, snapped, cross-threaded or stripped.
-- **Parts are held on by their bolts.** A part lifts off only when its fasteners are out and nothing is stacked on it. With "Smart parts" on, it lifts off by itself when the last fastener comes out and refits itself when you start bolting it down.
-- **Mentor level** decides when you hear about mistakes: immediately and before they happen, when a step is ticked off, or not until "Fire it up".
-- **Fire it up** reports what the work done so far would do on a running engine.
+- **Tool tray:** hand, ratchet, breaker bar, torque wrench, penetrating oil, torch, thread locker. Sockets, an extension, and a setting and unit for the torque wrench.
+- **Bolts have a state:** as found, out, started by hand, snug, or torqued through one or more passes. They can be rounded, snapped, cross-threaded or stripped.
+- **Parts are held on by their bolts.** With "Smart parts" on, a part lifts off when its last fastener comes out and refits when you start bolting it down.
+- **Gaskets** are used up when a part comes off. Fit a new one from the part's card while it is off, or it leaks.
+- **Jobs done by hand** (taping the ports, looking at the drained oil, fitting the rear main seal) are buttons on the part's card. The matching checks in the Plan tick themselves.
+- **Shop time and money:** every action takes time, oil needs fifteen minutes to soak, and repairs and parts cost both.
+- **The mentor** speaks up when you turn to a job and when something breaks. The Mentor setting decides whether mistakes are stopped, reported when a step is ticked off, or left for you to find.
+- **Fire it up:** on a finished engine it cranks, runs and warms up with gauges, sound and visible leaks, then reports. On a part-built engine it reports what the work so far would do.
 
-Socket sizes, which bolts are seized, and the symptoms for each joint are drafts in `data/steps.js` and `data/bench.js`, with the same unverified status as the torque specs.
+The Garage tab saves the whole project to a file and loads it back.
+
+Socket sizes, seized bolts, symptoms, minutes and dollar figures are game drafts in `data/steps.js`, `data/bench.js` and `js/engine.js`, with the same unverified status as the torque specs.
