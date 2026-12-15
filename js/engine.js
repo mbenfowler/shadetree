@@ -508,11 +508,15 @@
     (data.modelParts || []).forEach(function (part) { if (part.gasket && (p.gasket || {})[part.id] === 'new') need += part.gasket.cost; });
     if ((p.flags || {}).seal) need += 25;
     par += Object.keys(p.links || {}).length * 1.5 + Object.keys(p.flags || {}).length * 5 + Object.keys(p.wasOff || {}).length * 4;   // hand work and lifting
+    var bought = (state.yard || {}).engine;
+    if (bought) need += bought.price;
+    if (state.cb) need += 60;
     var clock = state.clock || 0, spent = state.spent || 0, mishaps = (state.mishaps || []).length, repairs = state.repairs || 0;
     function line(label, detail, points) { lines.push({ label: label, detail: detail, points: -points }); return points; }
     var lost = 0;
     lost += line('Time', Math.round(clock) + ' min against a par of ' + Math.round(par) + ' min', par && clock > par ? Math.min(20, Math.round((clock - par) / par * 20)) : 0);
     lost += line('Money', '$' + spent + ' spent, $' + need + ' of it on parts the job needs', Math.min(15, Math.max(0, Math.round((spent - need) / 10))));
+    if (state.budget && spent > state.budget) lost += line('Budget', '$' + spent + ' spent against a budget of $' + state.budget, Math.min(10, Math.ceil((spent - state.budget) / 200)));
     lost += line('Repairs', repairs + ' damaged fastener' + (repairs === 1 ? '' : 's'), Math.min(24, repairs * 4));
     lost += line('Mishaps', mishaps + ' on the shop floor', Math.min(15, mishaps * 3));
     lost += line('Faults left in finished work', String(faults), Math.min(30, faults * 5));
@@ -872,9 +876,91 @@
     items.sort(function (x, y) { return rank[x.sev] - rank[y.sev]; });
     items.forEach(function (i) { if (!seen[i.effect]) { seen[i.effect] = true; effects.push({ id: i.effect, cause: i.missing, known: true, part: i.part, dir: i.dir || 0 }); } });
     unsure.forEach(function (u) { if (u.hit && !seen[u.effect]) { seen[u.effect] = true; effects.push({ id: u.effect, cause: 'Never confirmed: ' + u.label + '.', known: false, part: u.part, dir: 0 }); } });
+    var junk = dc.cfg === 'v8' ? yardFault(state) : null;                      // nobody warns you about this one
+    if (junk && !seen[junk.effect]) effects.push({ id: junk.effect, cause: junk.cause, known: false, part: 'v8', dir: 0 });
     var serious = items.some(function (i) { return i.sev !== 'risk'; });
     return { cfg: dc.cfg, level: level, items: items, unsure: unsure, effects: effects, damage: damage,
       blocked: level === 'apprentice' && serious, silent: level === 'master', clean: !items.length && !unsure.length };
+  }
+
+  // ---------- the junkyards: six tired trucks, and nobody will tell you which engine is the good one ----------
+  function seeded(seed) {
+    var a = (seed >>> 0) + 0x9e3779b9;
+    return function () { a |= 0; a = a + 0x6d2b79f5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  }
+  var YARDS = [['east', "Dusty's East Yard"], ['creek', "Dusty's Creek Yard"]];
+  var YARD_TRUCKS = ['half-ton pickup', 'long-bed pickup', 'full-size utility', 'crew-cab pickup', 'work van', 'half-ton pickup'];
+  var YARD_PAINT = [['red', 0xa3332a], ['white', 0xd8d4c6], ['blue', 0x2f5fa8], ['green', 0x3c6a4a], ['tan', 0xb39a6b], ['black', 0x25272b]];
+  // What each look under the hood tells you, by the engine's real condition. Some conditions hide from some checks.
+  var YARD_CHECKS = {
+    dipstick: { label: 'Pull the dipstick', minutes: 5, clue: { good: 'Oil is dark but clean, right on the mark.', tired: 'Oil is black and a quart low.', seized: 'Oil looks fine. Smells of rust.',
+      gasket: 'Oil is over-full and looks like chocolate milk.', knock: 'Wipe the stick and it glitters. Metal.' } },
+    cap: { label: 'Look under the oil cap and in the radiator', minutes: 5, clue: { good: 'Clean under the cap. Coolant is green.', tired: 'Brown varnish under the cap. Coolant is green.',
+      seized: 'Rust under the cap. No coolant at all.', gasket: 'Tan sludge under the cap, oil floating on the coolant.', knock: 'Clean under the cap. Coolant is green.' } },
+    turn: { label: 'Turn it over by hand with a breaker bar', minutes: 15, clue: { good: 'Turns smooth, with the same push on every cylinder.', tired: 'Turns easily. Too easily: two cylinders have no push at all.',
+      seized: 'It will not move. Not a degree.', gasket: 'Turns, and one cylinder spits water out of a plug hole.', knock: 'Turns, with a clunk through the bar twice a turn.' } },
+    plugs: { label: 'Pull a couple of spark plugs', minutes: 20, clue: { good: 'Plugs are tan and dry.', tired: 'Plugs are black and oily.', seized: 'Plugs are rusted in. One snaps.',
+      gasket: 'One plug is steam-cleaned white.', knock: 'Plugs are tan and dry.' } }
+  };
+  // What a bad one does once it is in the Jeep: [effect on the road, the cause]
+  var YARD_FX = { tired: ['rough', 'The junkyard engine is worn out: two cylinders have low compression.'], seized: ['nostart', 'The junkyard engine is seized solid.'],
+    gasket: ['overheat', 'The junkyard engine has a blown head gasket.'], knock: ['bang', 'The junkyard engine has a rod bearing on its way out.'] };
+  // The six trucks for one project: always the same for the same seed. The creek yard is harder to reach and has the better odds.
+  function yardStock(seed) {
+    var r = seeded(seed), lots = [], sure = Math.floor(r() * 3);
+    YARDS.forEach(function (y, yi) {
+      for (var i = 0; i < 3; i++) {
+        var creek = y[0] === 'creek', roll = r(), cond = roll < (creek ? 0.45 : 0.3) ? 'good' : roll < (creek ? 0.7 : 0.58) ? 'tired' : ['seized', 'gasket', 'knock'][Math.floor(r() * 3)];
+        if (creek && i === sure) cond = 'good';                               // there is always one good engine out there
+        var paint = YARD_PAINT[Math.floor(r() * YARD_PAINT.length)];
+        var miles = Math.round((cond === 'good' ? 70 + r() * 70 : cond === 'tired' ? 150 + r() * 90 : 100 + r() * 120)) * 1000;
+        var price = Math.round((cond === 'good' ? 880 : cond === 'tired' ? 640 : 720) * (0.8 + r() * 0.5) * (creek ? 0.8 : 1) / 10) * 10;
+        lots.push({ yard: y[0], lot: i, truck: YARD_TRUCKS[Math.floor(r() * YARD_TRUCKS.length)], colour: paint[0], hex: paint[1], year: 1999 + Math.floor(r() * 7), miles: miles, price: price, condition: cond });
+      }
+    });
+    return lots;
+  }
+  // What the player can see: [{ yard, lot, truck, colour, hex, year, miles, price, seen: [{ check, text }], haggled, sold }]. Never the condition.
+  function yardView(state) {
+    var y = state.yard || {}, mine = y.engine;
+    return yardStock(y.seed || 1).map(function (l) {
+      var key = l.yard + '/' + l.lot, k = (y.haggle || {})[key];
+      return { yard: l.yard, lot: l.lot, truck: l.truck, colour: l.colour, hex: l.hex, year: l.year, miles: l.miles, price: Math.round(l.price * (k || 1) / 10) * 10, haggled: !!k,
+        seen: ((y.seen || {})[key] || []).map(function (c) { return { check: c, text: YARD_CHECKS[c].clue[l.condition] }; }), sold: !!(mine && mine.yard === l.yard && mine.lot === l.lot) };
+    });
+  }
+  // Do something at a yard: a check from YARD_CHECKS, 'haggle' or 'buy'. Changes state. Returns { ok, kind, text, minutes, cost }.
+  function yardAct(state, yard, lot, act) {
+    var y = state.yard = state.yard || { seed: 1, seen: {}, haggle: {}, engine: null }, key = yard + '/' + lot;
+    var real = yardStock(y.seed).filter(function (l) { return l.yard === yard && l.lot === lot; })[0], shown = yardView(state).filter(function (l) { return l.yard === yard && l.lot === lot; })[0];
+    if (!real || shown.sold) return { ok: false, kind: 'sold', text: '' };
+    y.seen = y.seen || {}; y.haggle = y.haggle || {};
+    if (YARD_CHECKS[act]) {
+      if ((y.seen[key] || []).indexOf(act) !== -1) return { ok: false, kind: 'seen', text: YARD_CHECKS[act].clue[real.condition] };
+      y.seen[key] = (y.seen[key] || []).concat(act);
+      state.clock = (state.clock || 0) + YARD_CHECKS[act].minutes;
+      return { ok: true, kind: 'look', text: YARD_CHECKS[act].clue[real.condition], minutes: YARD_CHECKS[act].minutes, cost: 0 };
+    }
+    if (act === 'haggle') {
+      if (y.haggle[key]) return { ok: false, kind: 'haggled', text: '' };
+      var win = seeded(y.seed * 31 + lot * 7 + (yard === 'creek' ? 3 : 0))() < 0.5;
+      y.haggle[key] = win ? 0.85 : 1.1;
+      return { ok: true, kind: win ? 'haggleWin' : 'haggleLose', text: '', minutes: 0, cost: 0 };
+    }
+    if (act === 'buy') {
+      state.spent = (state.spent || 0) + shown.price; state.clock = (state.clock || 0) + 90;
+      y.engine = { yard: yard, lot: lot, truck: real.year + ' ' + real.truck, miles: real.miles, price: shown.price, condition: real.condition };
+      state.profile.donor.mileage = real.miles; state.profile.donor.year = real.year;
+      if (state.phys && state.phys.flags) delete state.phys.flags.rebuilt;
+      return { ok: true, kind: 'bought', text: '', minutes: 90, cost: shown.price };
+    }
+    return { ok: false, kind: 'what', text: '' };
+  }
+  // The fault a bad junkyard engine brings with it, until somebody rebuilds it: { effect, cause } or null.
+  function yardFault(state) {
+    var e = (state.yard || {}).engine;
+    if (!e || !YARD_FX[e.condition] || ((state.phys || {}).flags || {}).rebuilt) return null;
+    return { effect: YARD_FX[e.condition][0], cause: YARD_FX[e.condition][1] };
   }
 
   // ---------- figures checked against a real source ----------
@@ -998,6 +1084,7 @@
     BREAKER_AT: BREAKER_AT, MINUTES: MINUTES, SOAK_MINUTES: SOAK_MINUTES, REPAIR: REPAIR, physCtx: physCtx, jointFaults: jointFaults,
     actOnBolt: actOnBolt, evaluateGroup: evaluateGroup, faultText: faultText, repairBolt: repairBolt, boltHost: boltHost, canLift: canLift, testRun: testRun,
     applyTorque: applyTorque, groupComplete: groupComplete, checkResult: checkResult, stepStatus: stepStatus,
+    yardStock: yardStock, yardView: yardView, yardAct: yardAct, yardFault: yardFault, YARDS: YARDS, YARD_CHECKS: YARD_CHECKS,
     parseTorque: parseTorque, lookupItems: lookupItems, applyFindings: applyFindings,
     driveCtx: driveCtx, driveCheck: driveCheck, cfgOf: cfgOf, damagePart: damagePart, damageList: damageList, repairDamage: repairDamage, heatCycle: heatCycle, evaluateWear: evaluateWear, buildBom: buildBom, projectIssues: projectIssues, dataAudit: dataAudit
   };

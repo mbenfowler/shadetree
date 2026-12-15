@@ -1385,7 +1385,7 @@ window.ShadetreeView = (function () {
     else if (act === 'closereport') view.report = null;
     else if (act === 'reset') { view.pulled = {}; view.hidden = {}; view.explode = 0; delete view.cams[view.scene]; applyCamera(); if (view.walk) { feet.x = 118; feet.z = 46; feet.yaw = Math.PI / 2 + 0.4; feet.pitch = -0.1; feet.stance = 'stand'; feet.placed = false; } }
     else if (act === 'goto') { view.predrive = null; api.gotoStep(id); return; }
-    else if (act === 'done') { api.setDone(id, true); return; }
+    else if (act === 'done') { var dn = api.setDone(id, true); if (!dn || !dn.why) return; toast(dn.why, 'bad'); }
     refresh();
   }
 

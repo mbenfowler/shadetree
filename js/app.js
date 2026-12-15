@@ -12,7 +12,8 @@
     return { profile: clone(D.defaultProfile), done: {}, bolts: {}, checks: {}, bom: {}, wear: {},
       phys: { off: {}, wasOff: {}, flags: {}, gasket: {}, fresh: {}, links: {}, tags: {} }, level: 'journeyman', smart: true, repairs: 0, tested: false, clock: 0, spent: 0,
       mishaps: [], mock: { dx: 0, dy: 0, tilt: 0, tacked: false }, drive: { runs: 0, passed: false, last: null, trail: false },
-      damage: {}, symptoms: [], diagnosed: 0, heat: { cycles: 0 } };
+      damage: {}, symptoms: [], diagnosed: 0, heat: { cycles: 0 },
+      budget: 6000, strictParts: false, cb: false, yard: { seed: Math.floor(Math.random() * 1e9) + 1, seen: {}, haggle: {}, engine: null } };
   }
   // Turn saved or imported data back into a full project, or null if it is not one.
   function adopt(s) {
@@ -29,12 +30,30 @@
     if (!Array.isArray(s.symptoms)) s.symptoms = [];
     s.heat = Object.assign({}, f.heat, s.heat); s.diagnosed = Number(s.diagnosed) || 0;
     s.clock = Number(s.clock) || 0; s.spent = Number(s.spent) || 0; s.repairs = Number(s.repairs) || 0;
+    if (s.budget === undefined) s.budget = 6000;
+    s.budget = Number(s.budget) || 0; s.strictParts = !!s.strictParts; s.cb = !!s.cb;
+    if (!s.yard || !s.yard.seed) s.yard = { seed: Math.floor(Math.random() * 1e9) + 1, seen: {}, haggle: {}, engine: null };
     return s;
   }
   function load() {
     try { return adopt(JSON.parse(localStorage.getItem(KEY))) || fresh(); } catch (e) { return fresh(); }
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ } }
+  // Ordered parts turn up after four hours of shop time. Sooner if you drive into town for them.
+  var DELIVERY = 240;
+  function deliveries() {
+    Object.keys(state.bom || {}).forEach(function (id) {
+      var b = state.bom[id];
+      if (b.status !== 'ordered') { delete b.eta; return; }
+      if (b.eta === undefined) b.eta = (state.clock || 0) + DELIVERY;
+      if ((state.clock || 0) >= b.eta) { b.status = 'have'; delete b.eta; }
+    });
+  }
+  // The parts a step needs that are not in hand yet: their names.
+  function partsMissing(sid) {
+    var step = D.steps.filter(function (s) { return s.id === sid; })[0];
+    return ((step || {}).parts || []).filter(function (pid) { return D.parts[pid] && (state.bom[pid] || {}).status !== 'have'; }).map(function (pid) { return D.parts[pid].name; });
+  }
+  function save() { deliveries(); try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ } }
 
   var state = load();
   var ui = { tab: 'garage', open: {}, errors: {} };
@@ -89,6 +108,12 @@
       field('Donor truck model year', 'donor.year') + field('Donor mileage', 'donor.mileage') +
       field('Comes with harness, computer and accessories', 'donor.complete', 'check') +
       '</div></div>' +
+      '<h2>Money and parts</h2><div class="card"><div class="grid">' +
+      '<label class="field"><span>Budget ($)</span><input type="number" min="0" step="100" data-game="budget" value="' + esc(state.budget) + '"></label>' +
+      '<label class="field check"><input type="checkbox" data-game="strictParts"' + (state.strictParts ? ' checked' : '') + '><span>A step only counts as done when its parts are in hand</span></label>' +
+      '</div><p class="sub">$' + num(state.spent || 0) + ' spent so far. Going over budget costs points on the Scorecard. Parts marked Ordered arrive after four hours of shop time, or straight away if you drive into town for them.</p>' +
+      (state.yard.engine ? '<p>Engine in use: pulled from a ' + esc(state.yard.engine.truck) + ' at a junkyard, ' + num(state.yard.engine.miles) + ' miles, $' + num(state.yard.engine.price) + '.</p>' : '<p class="sub">The engine came with the donor truck. There are two junkyards out past the test road if you would rather pick your own.</p>') +
+      '</div>' +
       '<h2>Build choices</h2><div class="card"><div class="grid">' +
       field('Transmission', 'build.transmission', 'select', transOptions()) +
       field('Gauges', 'build.gauges', 'select', D.labels.gauges) +
@@ -230,7 +255,9 @@
     if (state.done[step.id]) {
       html += '<button type="button" data-act="undo" data-step="' + esc(step.id) + '">Mark not done</button>';
     } else {
-      var why = st.missing.length ? 'Earlier steps are not finished.' : (!st.fastenersOk && !st.canComplete) ? 'Some bolts are not torqued.' :
+      var lacking = state.strictParts ? partsMissing(step.id) : [];
+      if (lacking.length) st = Object.assign({}, st, { canComplete: false });
+      var why = lacking.length ? 'Not in hand yet: ' + lacking.join('; ') + '. Mark them Have on the Parts tab.' : st.missing.length ? 'Earlier steps are not finished.' : (!st.fastenersOk && !st.canComplete) ? 'Some bolts are not torqued.' :
         st.failed ? 'A measurement is out of spec.' : !st.checksOk ? 'Some checks are not ticked or measured.' : '';
       html += '<button type="button" class="primary" data-act="complete" data-step="' + esc(step.id) + '"' + (st.canComplete ? '' : ' disabled') + '>Mark step done</button>' +
         '<span class="why">' + esc(why) + '</span>';
@@ -275,7 +302,7 @@
           '<td>' + l.qty + '</td><td>' + esc(SOURCE[l.part.source] || '') + '</td>' +
           '<td><select data-bom="' + esc(l.id) + '" aria-label="Status">' + ['need', 'ordered', 'have'].map(function (o) {
             return '<option value="' + o + '"' + (o === status ? ' selected' : '') + '>' + { need: 'Need', ordered: 'Ordered', have: 'Have' }[o] + '</option>';
-          }).join('') + '</select></td>' +
+          }).join('') + '</select>' + (status === 'ordered' && s.eta !== undefined ? '<div class="sub">Arrives after ' + Math.max(0, Math.round(s.eta - (state.clock || 0))) + ' more min of shop time, or collect it in town</div>' : '') + '</td>' +
           '<td class="num"><input type="number" min="0" step="any" data-price="' + esc(l.id) + '" value="' + esc(s.price == null ? '' : s.price) + '" aria-label="Price"></td></tr>';
       });
       html += '</tbody></table></div>';
@@ -564,7 +591,27 @@
     set: function (key, value) { state[key] = value; save(); },
     refreshTabs: function () { renderTabs(); },
     error: function (sid, gid) { return ui.errors[sid + '/' + gid] || null; },
-    setDone: function (sid, on) { if (on) state.done[sid] = true; else delete state.done[sid]; save(); render(); },
+    setDone: function (sid, on) {
+      var lacking = on && state.strictParts ? partsMissing(sid) : [];
+      if (lacking.length) return { why: 'Not in hand yet: ' + lacking.join('; ') + '.' };
+      if (on) state.done[sid] = true; else delete state.done[sid];
+      save(); render();
+      return {};
+    },
+    // ---------- out in the world: the parts counter in town and the two junkyards ----------
+    world: {
+      money: function () { return { spent: state.spent || 0, budget: state.budget || 0 }; },
+      store: function () { return { ordered: Object.keys(state.bom).filter(function (id) { return state.bom[id].status === 'ordered'; }).length, cb: !!state.cb, cbPrice: 60 }; },
+      storeDo: function (what) {
+        var n = 0;
+        if (what === 'pickup') Object.keys(state.bom).forEach(function (id) { if (state.bom[id].status === 'ordered') { state.bom[id].status = 'have'; n++; } });
+        else if (what === 'cb' && !state.cb) { state.cb = true; state.spent += 60; n = 1; }
+        save();
+        return { n: n };
+      },
+      yard: function (id) { return { lots: E.yardView(state).filter(function (l) { return l.yard === id; }), engine: state.yard.engine, checks: E.YARD_CHECKS }; },
+      yardDo: function (id, lot, act) { var r = E.yardAct(state, id, lot, act); save(); return r; }
+    },
     state: function () { return state; },
     ctx: ctx,
     gotoStep: function (id) {
@@ -701,6 +748,9 @@
     } else if ((a = pair('data-measure'))) {
       state.checks[a[0]] = state.checks[a[0]] || {};
       state.checks[a[0]][a[1]] = numberOrBlank();
+    } else if (el.hasAttribute('data-game')) {
+      a = el.getAttribute('data-game');
+      state[a] = a === 'budget' ? Math.max(0, Number(el.value) || 0) : el.checked;
     } else if (el.hasAttribute('data-bom')) {
       a = el.getAttribute('data-bom');
       state.bom[a] = Object.assign({}, state.bom[a], { status: el.value });

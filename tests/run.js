@@ -860,4 +860,45 @@ test('radio: every station, each bar always the same, every note in range', () =
   assert.strictEqual(Radio.describe(null), 'off');
 });
 
+test('junkyards: six trucks, the same every time, and what you see never names the condition', () => {
+  const lots = E.yardStock(12345);
+  assert.strictEqual(lots.length, 6);
+  assert.deepStrictEqual(lots, E.yardStock(12345));
+  assert.notDeepStrictEqual(lots, E.yardStock(54321));
+  for (let seed = 1; seed < 60; seed++) assert(E.yardStock(seed).some((l) => l.yard === 'creek' && l.condition === 'good'), 'the creek yard always has a good engine, seed ' + seed);
+  const st = { yard: { seed: 12345, seen: {}, haggle: {}, engine: null }, clock: 0, spent: 0, profile: clone(data.defaultProfile), phys: { flags: {} } };
+  E.yardView(st).forEach((l) => { assert.strictEqual(l.condition, undefined); assert.deepStrictEqual(l.seen, []); });
+  const real = lots[0], look = E.yardAct(st, real.yard, real.lot, 'turn');
+  assert(look.ok && look.text === E.YARD_CHECKS.turn.clue[real.condition] && st.clock === 15);
+  assert(!E.yardAct(st, real.yard, real.lot, 'turn').ok, 'the same look twice costs nothing and tells nothing new');
+  assert.strictEqual(st.clock, 15);
+  assert.deepStrictEqual(E.yardView(st)[0].seen.map((c) => c.check), ['turn']);
+  const hg = E.yardAct(st, real.yard, real.lot, 'haggle'), after = E.yardView(st)[0].price;
+  assert(hg.kind === 'haggleWin' ? after < real.price : after > real.price);
+  assert(!E.yardAct(st, real.yard, real.lot, 'haggle').ok, 'he only haggles once');
+});
+
+test('junkyards: a bad engine shows up on the road with no warning, until it is rebuilt', () => {
+  const v8 = clone(data.defaultProfile), ctx = E.buildContext(v8, data);
+  let seed = 1, bad = null, good = null;
+  for (; seed < 400 && !(bad && good); seed++) E.yardStock(seed).forEach((l) => { if (!bad && l.condition === 'knock') bad = [seed, l]; if (!good && l.condition === 'good') good = [seed, l]; });
+  const st = Object.assign(blank(), { done: { e2: true }, yard: { seed: bad[0], seen: {}, haggle: {}, engine: null }, spent: 0, clock: 0, profile: v8 });
+  const before = E.driveCheck(ctx, data, st, () => 1), n0 = before.items.length;
+  assert(!before.effects.some((e) => e.id === 'bang'));
+  const buy = E.yardAct(st, bad[1].yard, bad[1].lot, 'buy');
+  assert(buy.ok && st.spent === bad[1].price && st.clock === 90 && st.profile.donor.mileage === bad[1].miles);
+  assert(E.yardView(st).filter((l) => l.sold).length === 1 && !E.yardAct(st, bad[1].yard, bad[1].lot, 'buy').ok);
+  const plan = E.driveCheck(ctx, data, st, () => 1), fx = plan.effects.find((e) => e.id === 'bang');
+  assert(fx && fx.known === false && fx.part === 'v8', 'the knock is there, and nobody said so');
+  assert.strictEqual(plan.items.length, n0, 'nothing about it in the list before the drive');
+  st.phys.flags.rebuilt = true;
+  assert(!E.driveCheck(ctx, data, st, () => 1).effects.some((e) => e.id === 'bang'), 'rebuilt: gone');
+  // the engine and the radio are money well spent; going over budget is not
+  const base = Object.assign(blank(), { mishaps: [], clock: 0, spent: 700, repairs: 0 });
+  const plain = E.score(ctx, data, base), fair = E.score(ctx, data, Object.assign({}, base, { yard: { engine: { price: 700 } } }));
+  assert(fair.total > plain.total, 'the price of the engine is not held against you');
+  const over = E.score(ctx, data, Object.assign({}, base, { yard: { engine: { price: 700 } }, budget: 500 }));
+  assert(over.total < fair.total && over.lines.some((l) => l.label === 'Budget'));
+});
+
 console.log('\n' + passed + ' tests passed');

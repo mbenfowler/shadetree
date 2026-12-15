@@ -179,6 +179,8 @@
 
     // ---------- swap parts that go in ----------
     { id: 'v8', name: '5.3L V8', system: 'Engine', installedBy: ['e1', 'e1m', 'e2'], showWhenReady: true, pull: [25, 45, 0],
+      actions: [{ id: 'rebuild', label: 'Strip it and rebuild the bottom end: bearings, rings, head gaskets', when: { not: { 'flag.rebuilt': true } }, set: { rebuilt: true }, minutes: 480, cost: 1400,
+        text: 'Fresh bearings, rings and gaskets. Whatever it was before, it is a known quantity now.' }],
       steps: ['b1', 'b4', 'b5', 'b7', 'b8', 'b9', 'b10', 'b12', 'd1', 'e2', 'g3'], rules: ['mounts', 'oil-pan', 'hood', 'steering-shaft'],
       about: 'Shorter than the six but twice as wide. The deep rear of the oil pan, the tall intake and the driver-side manifold are the three clearances to check.',
       shapes: [box([37, 27, 0], [20, 10, 10], C.v8), box([37, 33.5, 6.5], [20, 10, 7], C.v8, [45, 0, 0]), box([37, 33.5, -6.5], [20, 10, 7], C.v8, [-45, 0, 0]),
