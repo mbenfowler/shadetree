@@ -205,3 +205,6 @@ svg.bolts g.ro { cursor: default; }
 .find .fields { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .find .fstate { min-width: 9em; }
 .drv-radio { margin: 4px 0 0; text-align: center; font-size: 12px; color: var(--dim); }
+.drv-radio { display: flex; gap: 6px; align-items: center; justify-content: center; }
+.drv-radio span { min-width: 15em; }
+.drv-radio button, .v3d-tools button.mini { padding: 1px 7px; font-size: 11px; line-height: 1.5; }

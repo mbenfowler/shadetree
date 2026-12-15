@@ -263,7 +263,7 @@
 
   // ---------- the set itself: one thing playing at a time, in the shop or in the dash ----------
   var KEY = 'shadetree.radio', ac = null, master = null, cur = null, timer = null, power = true;
-  var state = { place: 'shop', volume: 0.5, shop: null, car: null };
+  var state = { place: 'shop', volume: 0.5, shop: null, car: null }, last = { shop: 'rock', car: 'rock' };   // last: what each set was on before it was switched off
   try { var saved = JSON.parse(root.localStorage.getItem(KEY)); if (saved && typeof saved.volume === 'number') { state.volume = saved.volume; state.shop = station(saved.shop) ? saved.shop : null; state.car = station(saved.car) ? saved.car : null; } } catch (err) { /* defaults */ }
   function save() { try { root.localStorage.setItem(KEY, JSON.stringify({ volume: state.volume, shop: state.shop, car: state.car })); } catch (err) { /* storage may be off */ } }
   function context() {
@@ -311,8 +311,15 @@
     stations: STATIONS, compose: compose, describe: describe,
     state: function () { return { place: state.place, volume: state.volume, station: state[state.place], shop: state.shop, car: state.car, power: power }; },
     // tune the set where we are; null switches it off
-    tune: function (id) { state[state.place] = station(id) ? id : null; save(); sync(); return state[state.place]; },
+    tune: function (id) { state[state.place] = station(id) ? id : null; if (state[state.place]) last[state.place] = state[state.place]; save(); sync(); return state[state.place]; },
     // the next station round the dial, then off
+    // on and off, coming back on the station it was left on
+    toggle: function () { return Radio.tune(state[state.place] ? null : last[state.place]); },
+    // one station up or down the dial, round and round; switches the set on if it was off
+    step: function (dir) {
+      var ids = STATIONS.map(function (s) { return s.id; }), i = ids.indexOf(state[state.place] || last[state.place]);
+      return Radio.tune(state[state.place] ? ids[(i + (dir < 0 ? ids.length - 1 : 1)) % ids.length] : ids[i]);
+    },
     next: function () { var i = STATIONS.map(function (s) { return s.id; }).indexOf(state[state.place]) + 1; return Radio.tune(i < STATIONS.length ? STATIONS[i].id : null); },
     volume: function (v) { state.volume = Math.max(0, Math.min(1, Number(v) || 0)); if (master) master.gain.setTargetAtTime(state.volume, ac.currentTime, 0.03); save(); },
     // walk to the other radio: 'shop' or 'car'. The car's only plays while it has power.

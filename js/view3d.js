@@ -938,7 +938,7 @@ window.ShadetreeView = (function () {
       var rs = RADIO.state();
       html += '<label>Radio <select data-v="radio"><option value="">Off</option>' + RADIO.stations.map(function (s) {
         return '<option value="' + s.id + '"' + (rs.shop === s.id ? ' selected' : '') + '>' + esc(s.dial + ' ' + s.name) + '</option>';
-      }).join('') + '</select><input type="range" min="0" max="1" step="0.05" value="' + rs.volume + '" data-v="volume" aria-label="Radio volume" style="width:70px"></label>';
+      }).join('') + '</select><button type="button" class="mini" data-v="radioprev" aria-label="Previous station">&#9664;</button><button type="button" class="mini" data-v="radionext" aria-label="Next station">&#9654;</button><input type="range" min="0" max="1" step="0.05" value="' + rs.volume + '" data-v="volume" aria-label="Radio volume" style="width:70px"></label>';
     }
     if (working()) {
       html += '<label>Mentor <select data-v="level">' + LEVELS.map(function (l) {
@@ -1236,6 +1236,7 @@ window.ShadetreeView = (function () {
       else if (dg) toast('The ' + lower(part.name) + ' checks out. Fifteen minutes gone.', 'bad');
       api.refreshTabs();
     }
+    else if ((act === 'radioprev' || act === 'radionext') && RADIO) RADIO.step(act === 'radioprev' ? -1 : 1);
     else if (act === 'driveback') view.predrive = null;
     else if (act === 'drivego') { startDrive(snap); return; }
     else if (act === 'closereport') view.report = null;

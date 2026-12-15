@@ -71,7 +71,7 @@ The Vehicle tab is the inside of the same patched lean-to the driving test start
 
 There is a radio on the bench. Click it to go round the dial, or use the Radio control in the toolbar. Three stations: talk, classic rock and bluegrass. Nothing is recorded. `js/radio.js` makes every note up from oscillators and noise, the songs are its own, and the talking and singing are wordless. Stations run on the clock, so they carry on when nobody is listening.
 
-The Jeep has its own set: press **T** on a drive. It needs the battery connected, and it drops out when the electrics do.
+The Jeep has its own set: press **R** on a drive to switch it on and off, and use the arrow buttons on the dash to change station. It needs the battery connected, and it drops out when the electrics do.
 
 ## Checking the data
 
@@ -122,6 +122,6 @@ The test is a lap: out of the yard without hitting anything, 45 mph on the strai
 
 **The trail.** A dirt track leaves the first straight at the TRAIL sign, climbs a hill, crosses a rock ledge and rejoins the road. Rear-wheel drive spins out on the climb; stop and press L for low range. Take the ledge slowly or the underside pays. With the V8 on the stock light-duty rear axle, full throttle in low range on a climb snaps an axle shaft: hold Shift for a light foot.
 
-Controls: W or up for gas, S or down for brake and then reverse, A and D or left and right to steer, Shift for a light foot, Space for the handbrake, L for low range (stopped), I for the ignition, H for the horn, C to switch between the chase and dashboard cameras, R to be put back on the road, Esc to end the drive.
+Controls: W or up for gas, S or down for brake and then reverse, A and D or left and right to steer, Shift for a light foot, Space for the handbrake, L for low range (stopped), I for the ignition, H for the horn, C to switch between the chase and dashboard cameras, R for the radio, B to be put back on the road, Esc to end the drive.
 
 The rules are in `data/drive.js`. They are game values with the same unverified status as everything else.

@@ -455,8 +455,8 @@ window.ShadetreeDrive = (function () {
       '<div><span class="k">Gear</span><span class="v" data-g="gear">D</span></div><div><span class="k">Oil psi</span><span class="v" data-g="oil">0</span></div>' +
       '<div><span class="k">Coolant &deg;F</span><span class="v" data-g="temp">0</span></div>' +
       '<div class="lamps"><span class="lamp" data-g="cel">CHECK ENGINE</span><span class="lamp" data-g="oillamp">OIL</span><span class="lamp" data-g="lowlamp">4-LO</span></div></div>' +
-      '<p class="drv-status" data-g="status" role="status"></p><p class="drv-radio" data-g="radio"></p></div>' +
-      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake &middot; L low range &middot; I ignition &middot; H horn &middot; T radio &middot; C camera &middot; R back on the road &middot; Esc end</div>' +
+      '<p class="drv-status" data-g="status" role="status"></p><p class="drv-radio"><button type="button" data-d="radioprev" aria-label="Previous station">&#9664;</button><span data-g="radio"></span><button type="button" data-d="radionext" aria-label="Next station">&#9654;</button><button type="button" data-d="radiotoggle">On / off</button></p></div>' +
+      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake &middot; L low range &middot; I ignition &middot; H horn &middot; R radio &middot; C camera &middot; B back on the road &middot; Esc end</div>' +
       '<div class="drv-result"></div></div>';
     host.querySelector('.drv-canvas').appendChild(W.renderer.domElement);
     G.el = {};
@@ -500,6 +500,12 @@ window.ShadetreeDrive = (function () {
   var RADIO = window.ShadetreeRadio || null;
   function carPower() { return G.o.radio !== false && !(has('electrical') && G.cut > 0); }
 
+  function radioKey(what) {
+    if (!RADIO || G.over) return;
+    if (!carPower()) { status('The radio is dead: no power.', 'warn'); return; }
+    if (what === 'toggle') RADIO.toggle(); else RADIO.step(what === 'prev' ? -1 : 1);
+  }
+
   function onKey(e) {
     if (!G || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;
     var key = e.key.length === 1 ? e.key.toLowerCase() : e.key, name = KEYS[key], down = e.type === 'keydown';
@@ -508,15 +514,17 @@ window.ShadetreeDrive = (function () {
     if (key === 'Escape') { if (!G.over) finish('ended'); }
     else if (key === 'c') G.cam = G.cam === 'chase' ? 'dash' : 'chase';
     else if (key === 'i') ignition();
-    else if (key === 'r') recover();
+    else if (key === 'b') recover();
+    else if (key === 'r') radioKey('toggle');
     else if (key === 'l') lowRange();
-    else if (key === 't' && RADIO && !G.over) { if (carPower()) RADIO.next(); else status('The radio is dead: no power.', 'warn'); }
+    else if (key === 't') radioKey('next');
   }
   function onClick(e) {
     var el = e.target.closest('[data-d]');
     if (!el) return;
     var act = el.getAttribute('data-d');
     if (act === 'end') { if (!G.over) finish('ended'); }
+    else if (/^radio/.test(act)) { radioKey(act.slice(5)); el.blur(); }   // blur, or Space would press the button instead of the handbrake
     else if (act === 'why') { G.showWhy = true; if (G.o.onReveal) G.o.onReveal(); showResult(); }
     else if (act === 'back') { var o = G.o; stop(); if (o.onClose) o.onClose(); }
   }
