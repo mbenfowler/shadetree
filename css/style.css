@@ -282,3 +282,5 @@ body.shop .v3d { margin-top: 6px; }
 .v3d-jobacts { margin: 2px 0 8px; }
 .v3d-jobacts button { font-size: 12px; padding: 3px 8px; }
 .v3d-job2 { border-left: 3px solid var(--accent); padding: 2px 0 4px 10px; margin: 2px 0 10px; }
+
+.drv-run { color: var(--text); font-weight: 600; }

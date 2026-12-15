@@ -113,6 +113,16 @@ window.ShadetreeDrive = (function () {
   var GRIP = { road: { hi: 6.5, lo: 7, lat: 8.5, brake: 9.5, drag: 0 }, yard: { hi: 6.5, lo: 7, lat: 8.5, brake: 9.5, drag: 0 }, trail: { hi: 2.3, lo: 5.6, lat: 5.5, brake: 6.5, drag: 0.5 },
     grass: { hi: 3.2, lo: 5.6, lat: 5, brake: 6, drag: 0.9 }, water: { hi: 2.6, lo: 5, lat: 4, brake: 5, drag: 3.4 }, mud: { hi: 1.9, lo: 4.2, lat: 3.2, brake: 4, drag: 1.4 } };
 
+  // ---------- records, and work for Dusty ----------
+  // Kept on this computer, apart from the project: best jump off each ramp, best lap, best hill climb, parts runs done.
+  var REC_KEY = 'shadetree.records', JUMPNAME = { slab: 'the rock slab', trailer: 'the trailer', hay: 'the barn door', berm: 'the berm', kicker: 'the dirt kicker' };
+  function loadRec() { try { var r = JSON.parse(window.localStorage.getItem(REC_KEY)) || {}; r.jump = r.jump || {}; return r; } catch (e) { return { jump: {} }; } }
+  function saveRec() { try { window.localStorage.setItem(REC_KEY, JSON.stringify(REC)); } catch (e) { /* private window */ } }
+  var REC = loadRec();
+  function mmss(s) { return Math.floor(s / 60) + ':' + (s % 60 < 10 ? '0' : '') + (s % 60).toFixed(1); }
+  var CARGO = ['a crate of carburetors', 'a rebuilt alternator', 'four hubcaps, matching, nearly', 'a windshield for a truck nobody makes', 'a box of glass fuses', 'a radiator, mostly sealed', 'a transfer case shift knob collection'];
+  var LAPX = -60;                                              // the lap line, across the straight past the shop
+
   // ---------- the ground off the road ----------
   // The ledge: a steep rock face on its east side, a flat top, and a long ramp down to the west.
   function ledgeAt(x, z) {
@@ -304,7 +314,7 @@ window.ShadetreeDrive = (function () {
         (x > 80 && x < 100 && z > 45 && z < 90) || (x > 165 && x < 215 && Math.abs(z) < 9) || (x > -55 && x < -27 && z < -45 && z > -128)) continue;
       var h = 4 + r() * 5;
       cyl(sc, 0.25, h * 0.4, x, h * 0.2, z, trunk);
-      world.rounds.push({ x: x, z: z, r: 0.3 });
+      world.rounds.push({ x: x, z: z, r: 0.3, a: true });
       cyl(sc, 1.4 + r() * 1.2, h, x, h * 0.4 + h / 2, z, leaf[n % 3], 0.05, 8);
       n++;
     }
@@ -428,6 +438,7 @@ window.ShadetreeDrive = (function () {
     box(body, 0.46, 0.12, 0.46, 0.4, 1.06, -0.36, 0x3a3027); box(body, 0.46, 0.12, 0.46, -0.4, 1.06, -0.36, 0x3a3027);
     P.spare = cyl(body, 0.37, 0.24, 0, 1.05, -1.9, dark); P.spare.rotation.x = Math.PI / 2;
     P.paint = paint;
+    box(body, 0.44, 0.16, 0.2, 0, 0.7, 1.84, dark); cyl(body, 0.07, 0.3, 0, 0.7, 1.9, 0x8b8f92, null, 8).rotation.z = Math.PI / 2;            // winch
     P.pipe = new THREE.Group(); P.pipe.position.set(-0.52, 0.44, -1.2); body.add(P.pipe);                 // tailpipe, hinged where it leaves the muffler
     cyl(P.pipe, 0.045, 0.75, 0, 0, -0.37, 0x6f7479, null, 8).rotation.x = Math.PI / 2;
     P.cracks = [[0.15, 0.42, 0.55, 0.5], [0.3, 0.3, 0.4, -0.7], [-0.05, 0.36, 0.5, 1.2], [0.22, 0.5, 0.3, 2.2], [-0.3, 0.3, 0.35, 0.2]].map(function (k) {
@@ -575,8 +586,15 @@ window.ShadetreeDrive = (function () {
     world.car = buildCar(sc);
     buildPlaces(sc, world);
     buildJumps(sc);
+    world.line = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3)), new THREE.LineBasicMaterial({ color: 0x1b1b1b }));
+    world.line.frustumCulled = false; world.line.visible = false; sc.add(world.line);
     var mr = rng(13);
-    MUD.forEach(function (m) {
+    MUD.forEach(function (m, n) {
+      [0.6 + n, 3.6 + n].forEach(function (a) {                // a stout post either side of every bog: something to winch off
+        var px = m.x + Math.cos(a) * (m.r + 7), pz = m.z + Math.sin(a) * (m.r + 7);
+        if (roadAt(px, pz).d < HALF + 2 || spurAt(px, pz)) return;
+        cyl(sc, 0.16, 1.5, px, 0.75, pz, 0x5b4630); cyl(sc, 0.2, 0.08, px, 1.5, pz, 0xc9302a); world.rounds.push({ x: px, z: pz, r: 0.22, a: true });
+      });
       disc(sc, m.r, m.x, m.z, 0x4a3a28, 0.018);
       for (var i = 0; i < 5 + m.r; i++) { var a = mr() * 6.28, d = mr() * m.r * 0.8; disc(sc, 0.5 + mr() * m.r * 0.16, m.x + Math.cos(a) * d, m.z + Math.sin(a) * d, i % 2 ? 0x3b2e20 : mat(0x55483a, { transparent: true, opacity: 0.8 }), 0.022 + i * 0.0006); }
     });
@@ -679,6 +697,7 @@ window.ShadetreeDrive = (function () {
     W.puffs.forEach(function (p) { p.life = 0; p.mesh.visible = false; });
     W.car.shaft.visible = false; W.car.hood.rotation.x = 0; W.car.kink = 0;
     G.w = 0; G.drift = 0; G.sink = 0; G.muddy = 0; G.airPV = 0; G.bogT = 0;
+    G.winch = null; G.towed = null; G.towT = 0; G.lap = null; G.hill = null; G.run = null; G.earned = 0; G.runs = 0; G.lastLap = 0;
     applyDents(G.dent);
     host.innerHTML = '<div class="drv"><div class="drv-canvas"></div>' +
       '<div class="drv-left"><div class="card drv-tasks"></div></div>' +
@@ -690,7 +709,7 @@ window.ShadetreeDrive = (function () {
       '<div><span class="k">Coolant &deg;F</span><span class="v" data-g="temp">0</span></div>' +
       '<div class="lamps"><span class="lamp" data-g="cel">CHECK ENGINE</span><span class="lamp" data-g="oillamp">OIL</span><span class="lamp" data-g="lowlamp">4-LO</span></div></div>' +
       '<p class="drv-status" data-g="status" role="status"></p><p class="drv-radio"><button type="button" data-d="radioprev" aria-label="Previous station">&#9664;</button><span data-g="radio"></span><button type="button" data-d="radionext" aria-label="Next station">&#9654;</button><button type="button" data-d="radiotoggle">On / off</button></p></div>' +
-      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake &middot; L low range &middot; I ignition &middot; H horn &middot; R radio &middot; N night &middot; Enter CB &middot; V talk &middot; C camera &middot; B back on the road &middot; Esc end</div>' +
+      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake &middot; L low range &middot; E winch &middot; I ignition &middot; H horn &middot; R radio &middot; N night &middot; Enter CB &middot; V talk &middot; C camera &middot; B back on the road &middot; Esc end</div>' +
       '<div class="drv-cb card" style="display:none"><div class="who sub"></div><div class="log"></div><input type="text" maxlength="140" placeholder="CB: Enter, type, Enter. Hold V to speak." aria-label="CB message"></div>' +
       '<div class="drv-place"></div><div class="drv-result"></div></div>';
     host.querySelector('.drv-canvas').appendChild(W.renderer.domElement);
@@ -773,6 +792,12 @@ window.ShadetreeDrive = (function () {
       G.v += (clamp((Number(d.vx) || 0) * f.x + (Number(d.vz) || 0) * f.z, -30, 30) - G.v) * 0.5;       // shoved along by whatever hit it
     });
     NET.on('gone', function (id) { delete remote[id]; });
+    NET.on('tow', function (d, id, name) {
+      if (!G || G.over || !d || d.to !== NET.state().id || onPremises(G.x, G.z)) return;
+      if (!G.towed) status(name + ' is winching you in.', '');
+      G.towed = { x: Number(d.x) || 0, z: Number(d.z) || 0, until: G.t + 0.4 };
+    });
+    NET.on('rec', function (d, id, name) { if (G && !G.over && d && d.text) status(name + ': ' + String(d.text).slice(0, 90), ''); });
     NET.on('cb', function (d, id, name) { if (G && hasCb() && d && d.text) cbLine(name, String(d.text).slice(0, 140), true); });
     NET.on('ptt', function (d, id, name) { if (G && hasCb() && d && d.on) cbLine(name, 'is on the air.', false); });
   }
@@ -847,12 +872,15 @@ window.ShadetreeDrive = (function () {
             (l.haggled ? '' : '<button type="button" data-d="place:haggle:' + l.lot + '">Haggle</button>') + '<button type="button" class="primary" data-d="place:buy:' + l.lot + '">Buy it</button></div>') + '</div>';
       }).join('');
     }
+    if (G.free && !G.run) { var ro = runOffer(p); html += '<div class="v3d-row"><span class="g">Parts run<br><span class="sub">' + esc(cap1(ro.cargo)) + ' to ' + esc(ro.toName) + '. ' + ro.secs + ' seconds, $' + ro.pay + ', less $10 for every knock.</span></span><button type="button" class="primary" data-d="place:run">Take it</button></div>'; }
+    else if (G.run) html += '<p class="sub">On a run: ' + esc(G.run.cargo) + ' to ' + esc(G.run.toName) + '.</p>';
     el.innerHTML = html + '<div class="actions"><button type="button" data-d="place:leave">Drive on</button></div></div>';
   }
   function placeAct(what, lot) {
     var p = PLACES.filter(function (x) { return x.id === G.place; })[0], Wd = G.o.world;
     if (!p || !Wd) return;
     if (what === 'leave') { G.placeShut = G.place; G.place = null; showPlace(); return; }
+    if (what === 'run') { runStart(p); return; }
     if (p.kind === 'store') { var n = Wd.storeDo(what).n; G.placeSay = what === 'cb' ? (n ? CLERK.cb : CLERK.have) : n ? CLERK.got : CLERK.none; }
     else { var res = Wd.yardDo(p.id, Number(lot), what); dustySays(res.kind); }
     showPlace();
@@ -876,6 +904,7 @@ window.ShadetreeDrive = (function () {
     else if (key === 'c') G.cam = G.cam === 'chase' ? 'dash' : 'chase';
     else if (key === 'i') ignition();
     else if (key === 'b') recover();
+    else if (key === 'e') winchKey();
     else if (key === 'r') radioKey('toggle');
     else if (key === 'l') lowRange();
     else if (key === 'n' && !G.over) { G.night = !G.night; status(G.night ? (lightsWork() ? 'Night. Headlights on.' : 'Night, and no headlights: they are wired to nothing.') : 'Day.', G.night && !lightsWork() ? 'warn' : ''); }
@@ -914,10 +943,97 @@ window.ShadetreeDrive = (function () {
   }
   function recover() {
     if (G.over || G.stage === 0) return;
-    G.place = null;
+    G.place = null; G.winch = null;
     var r = roadAt(G.x, G.z), p = pathAt(clamp(r.s, 0, 2 * L + 2 * Math.PI * RAD - 0.01));
     G.x = p.x; G.z = p.z; G.h = p.h; G.v = 0; G.steer = 0; G.off++;
     status('Pushed back onto the road.', '');
+  }
+
+  // ----- the winch -----
+  // E hooks the line to the nearest tree, post or Jeep and winds in. Hooked to another Jeep, hold the handbrake and it is them that moves.
+  function winchKey() {
+    if (G.over) return;
+    if (G.winch) { G.winch = null; status('Line stowed.', ''); return; }
+    var f = fwd(), bx = G.x + f.x * 1.9, bz = G.z + f.z * 1.9, best = null;
+    function offer(x, z, id, name) { var d = Math.hypot(x - bx, z - bz); if (d > 3.5 && d < 32 && (!best || d < best.d)) best = { x: x, z: z, d: d, id: id || null, name: name || '' }; }
+    if (online() && W.ghosts) Object.keys(W.ghosts).forEach(function (id) { var g = W.ghosts[id]; if (remote[id] && g.car.group.visible && !onPremises(g.x, g.z)) offer(g.x, g.z, id, g.name); });
+    if (!best) W.rounds.forEach(function (c) { if (c.a) offer(c.x, c.z); });                   // another Jeep first: that is who needs the help, or who can give it
+    if (!best) { status('Nothing solid within reach of the line.', 'warn'); return; }
+    G.winch = best;
+    status(best.id ? 'Hooked to ' + best.name + '. Winding in. Hold Space and it is them that moves.' : 'Hooked. Winding in. E lets go.', '');
+  }
+  function hauled(tx, tz, dt) {                                // dragged by a line towards a point: slowly, nose first, and up out of the mud
+    var f = fwd(), bx = G.x + f.x * 1.9, bz = G.z + f.z * 1.9, d = Math.hypot(tx - bx, tz - bz);
+    if (d < 0.01) return d;
+    var ux = (tx - bx) / d, uz = (tz - bz) / d, turn = Math.atan2(ux, uz) - G.h;
+    while (turn > Math.PI) turn -= 2 * Math.PI; while (turn < -Math.PI) turn += 2 * Math.PI;
+    if (Math.abs(G.v) < 3) { G.x += ux * 1.3 * dt; G.z += uz * 1.3 * dt; G.h += clamp(turn, -0.5 * dt, 0.5 * dt); G.moved += 1.3 * dt; }
+    G.sink = Math.max(0, G.sink - dt * 0.6); G.bogT = 0;
+    return d;
+  }
+  function winchStep(dt, hand) {
+    if (G.towed) { if (G.t > G.towed.until || G.air) G.towed = null; else hauled(G.towed.x, G.towed.z, dt); }
+    var wn = G.winch;
+    if (!wn) return;
+    if (wn.id) { var g = W.ghosts && W.ghosts[wn.id]; if (!g || !remote[wn.id]) { G.winch = null; status('The line went slack.', ''); return; } wn.x = g.x; wn.z = g.z; }
+    var f = fwd(), d = Math.hypot(wn.x - G.x - f.x * 1.9, wn.z - G.z - f.z * 1.9);
+    if (d > 36) { G.winch = null; status('Out of line.', 'warn'); return; }
+    if (wn.id && hand) {                                       // anchored: the other Jeep comes to us
+      if (d < 4.5) { G.winch = null; status('Close enough. Line stowed.', ''); return; }
+      if (G.t - G.towT > 0.1) { G.towT = G.t; NET.send('tow', { to: wn.id, x: Math.round((G.x + f.x * 1.9) * 10) / 10, z: Math.round((G.z + f.z * 1.9) * 10) / 10 }); }
+      return;
+    }
+    if (hauled(wn.x, wn.z, dt) < (wn.id ? 4.5 : 3.2)) { G.winch = null; status('Winched in. Line stowed.', ''); }
+  }
+
+  // ----- records and runs -----
+  function shout(text) { status(text, ''); G.taskKey = ''; if (online()) NET.send('rec', { text: text }); }
+  function challenges(surf, speed) {
+    var r = roadAt(G.x, G.z), near = r.d < 12;
+    // a lap of the loop: over the line past the shop, all the way round, over it again
+    if (G.lap && near) { var want = ['east', 'far', 'west'][G.lap.seg]; if (r.seg === want) G.lap.seg++; }
+    if (r.seg === 'near' && r.d < HALF + 1 && G.px0 < LAPX && G.x >= LAPX) {
+      if (G.lap && G.lap.seg === 3) {
+        var lt = G.t - G.lap.t0, best = !REC.lap || lt < REC.lap;
+        G.lastLap = lt;
+        shout('Lap ' + mmss(lt) + (best ? (REC.lap ? '. New best, was ' + mmss(REC.lap) + '.' : '. First one on the board.') : '. Best is ' + mmss(REC.lap) + '.'));
+        if (best) { REC.lap = Math.round(lt * 10) / 10; saveRec(); }
+      }
+      G.lap = { t0: G.t, seg: 0 };
+    }
+    G.px0 = G.x;
+    // the hill: from where the track leaves the road to the flag
+    if (Math.hypot(G.x - TRAIL[0][0], G.z - TRAIL[0][1]) < 7) G.hill = { t0: G.t };
+    else if (G.hill && G.t - G.hill.t0 > 90) G.hill = null;
+    if (G.hill && Math.hypot(G.x - HILL.x, G.z - HILL.z) < 4.5) {
+      var ht = G.t - G.hill.t0, hb = !REC.hill || ht < REC.hill;
+      G.hill = null;
+      shout('Hill climb ' + ht.toFixed(1) + ' s' + (hb ? (REC.hill ? '. New best, was ' + REC.hill.toFixed(1) + ' s.' : '. First one on the board.') : '. Best is ' + REC.hill.toFixed(1) + ' s.'));
+      if (hb) { REC.hill = Math.round(ht * 10) / 10; saveRec(); }
+    }
+    // a parts run against the clock
+    if (G.run && G.t > G.run.until) { status('Too slow. ' + cap1(G.run.cargo) + ' went to somebody else.', 'warn'); tell('Dusty will not be pleased. He will get over it.'); G.run = null; G.taskKey = ''; }
+  }
+  function cap1(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function runOffer(from) {                                    // where it goes, how long you get, what it pays
+    var to = PLACES.filter(function (p) { return p.id !== from.id; })[(G.runs + from.id.length) % 2];
+    var c = function (p) { return { x: (p.zone.x0 + p.zone.x1) / 2, z: (p.zone.z0 + p.zone.z1) / 2 }; }, a = c(from), b = c(to), d = Math.hypot(a.x - b.x, a.z - b.z);
+    return { from: from.id, to: to.id, toName: to.name, secs: Math.round(d / 7.5 + 30), pay: Math.round((20 + d / 6) / 5) * 5, cargo: CARGO[(G.runs * 3 + from.id.length + Math.floor(d)) % CARGO.length] };
+  }
+  function runStart(from) {
+    var o = runOffer(from);
+    G.run = Object.assign(o, { until: G.t + o.secs, hits0: G.hits, dmg0: Object.keys(G.dmg).length });
+    G.taskKey = ''; G.placeShut = G.place; G.place = null; showPlace();
+    status(cap1(o.cargo) + ' for ' + o.toName + '. ' + o.secs + ' seconds.', '');
+    tell(from.kind === 'yard' ? 'Dusty: "It is fragile. Everything I own is fragile. Go."' : 'Counter: "Dusty has been waiting on this. Mind the bumps."');
+  }
+  function runArrive(place) {
+    var rn = G.run, knocks = (G.hits - rn.hits0) + (Object.keys(G.dmg).length - rn.dmg0), pay = Math.max(5, rn.pay - knocks * 10), left = Math.round(rn.until - G.t);
+    G.run = null; G.runs++; G.earned += pay; G.taskKey = '';
+    REC.runs = (REC.runs || 0) + 1; REC.earned = (REC.earned || 0) + pay; saveRec();
+    if (G.o.world && G.o.world.earn) G.o.world.earn(pay);
+    G.placeSay = (place.kind === 'yard' ? 'There it is. ' : 'About time. ') + (knocks ? 'It rattles. It did not rattle before. $' + pay + '.' : 'Not a scratch on it. $' + pay + '.');
+    status('Delivered with ' + left + ' s to spare. $' + pay + (knocks ? ', after $' + (rn.pay - pay) + ' off for the knocks.' : '.'), '');
   }
 
   // ----- physics and consequences, one time step -----
@@ -961,7 +1077,11 @@ window.ShadetreeDrive = (function () {
         G.air = false; G.y = yg; G.landed = { off: off, impact: impact };
         S.pv += clamp(-off * 3, -1.5, 1.5); G.v *= 1 - Math.min(0.35, flat * 0.5 + side * 0.6);
         S.hv -= Math.min(3.2, impact * 0.5); G.thump = Math.max(G.thump, Math.min(1, impact / 7)); G.shake = Math.max(G.shake, Math.min(1, impact / 9));
-        if (G.airT > 0.3) { G.bestAir = Math.max(G.bestAir, far); status('Air: ' + far.toFixed(0) + ' m, ' + G.airT.toFixed(1) + ' s.', ''); G.taskKey = ''; }
+        if (G.airT > 0.3) {
+          G.bestAir = Math.max(G.bestAir, far); status('Air: ' + far.toFixed(0) + ' m, ' + G.airT.toFixed(1) + ' s.', ''); G.taskKey = '';
+          var was = G.airJump ? REC.jump[G.airJump] || 0 : 1e9;
+          if (far > was + 0.5) { REC.jump[G.airJump] = Math.round(far * 10) / 10; saveRec(); shout(far.toFixed(0) + ' m off ' + JUMPNAME[G.airJump] + (was ? '. New best, was ' + was.toFixed(0) + ' m.' : '. First one on the board.')); }
+        }
         if (off < -0.3 && impact > 4.5) crash('front', impact * MPH * 0.8);            // came down on its nose
         else if (off > 0.45 && impact > 6) crash('rear', impact * MPH * 0.6);          // or on its tail
         else if (impact > 7) crash('under', 7 + (impact - 7) * 6);
@@ -969,6 +1089,7 @@ window.ShadetreeDrive = (function () {
     } else if (G.gvy - gvy > 3 && Math.abs(G.v) > 2.5) {
       var from = jumpHit(G.x - f.x * 1.5 * Math.sign(G.v), G.z - f.z * 1.5 * Math.sign(G.v));
       if (from) G.jumped[from.j.id] = true;
+      G.airJump = from ? from.j.id : null;
       G.air = true; G.vy = G.gvy; G.airT = 0; G.airFrom = { x: G.x, z: G.z }; G.airSlope = G.slope; G.airPV = -0.15; G.y += G.vy * dt;
     } else G.y = yg;
     if (!G.air) G.gvy = gvy;
@@ -1065,6 +1186,7 @@ window.ShadetreeDrive = (function () {
       if (speed > 0.9 && G.t - G.lastHit > 0.6) crash(G.v > 0 ? 'front' : 'rear', speed * MPH);
       G.lastHit = G.t; G.v *= -0.15;
     }
+    winchStep(dt, hand);
     collide();
     speed = Math.abs(G.v);
 
@@ -1090,6 +1212,7 @@ window.ShadetreeDrive = (function () {
       G.jolt = Math.max(G.jolt || 0, Math.min(1, speed / 5));
       if (mph > 9 && G.t > G.rockT) { G.rockT = G.t + 1.5; crash('under', mph); status('That was a rock. Crawl through these.', 'warn'); }
     }
+    if (G.free) challenges(surf, speed);
     // stopping somewhere with a counter
     var here = placeAt(G.x, G.z);
     if (here) G.been[here.id] = true;
@@ -1098,6 +1221,7 @@ window.ShadetreeDrive = (function () {
       if (here && speed < 0.6 && !G.place && G.placeShut !== here.id) {
         G.place = here.id;
         if (here.kind === 'yard') dustySays('hello'); else G.placeSay = CLERK.hello;
+        if (G.run && G.run.to === here.id) runArrive(here);
         showPlace();
       } else if (G.place && (!here || speed > 2)) { G.place = null; showPlace(); }
     }
@@ -1130,7 +1254,7 @@ window.ShadetreeDrive = (function () {
     // the trail: optional, and it has its own rules
     var tr = G.trail, nfx = G.x + Math.sin(G.h) * 1.22;
     if (surf === 'trail' && inside(PATCH, G.x, G.z)) once('trail', function () { tell(line('trail')); });
-    if (tr.summit === 'todo' && Math.hypot(G.x - HILL.x, G.z - HILL.z) < 4.5) { tr.summit = 'pass'; status('Top of the hill.', ''); }
+    if (tr.summit === 'todo' && Math.hypot(G.x - HILL.x, G.z - HILL.z) < 4.5) { tr.summit = 'pass'; if (!G.free) status('Top of the hill.', ''); }
     if (G.z > LEDGE.z0 && G.z < LEDGE.z1 && G.v > 0 && pfx > LEDGE.x1 - 0.4 && nfx <= LEDGE.x1 - 0.4) {   // the front wheels meet the rock face
       S.hv += Math.min(3, speed); G.jolt = Math.min(1, speed / 4);
       if (mph > 7) crash('under', mph);
@@ -1250,7 +1374,7 @@ window.ShadetreeDrive = (function () {
     if (G.free) passed = false;
     if (online()) { NET.talk(false); NET.send('away', {}); }
     G.result = { free: G.free, been: G.been, why: why, passed: passed, started: G.started, left: G.left, tasks: tasks, trail: trail, trailDone: trail.every(function (t) { return t.state === 'pass'; }),
-      incidents: list, hits: G.hits, cones: G.cones, off: G.off, towed: towed, minutes: minutes, cost: 0, seconds: Math.round(G.t),
+      earned: G.earned, runs: G.runs, incidents: list, hits: G.hits, cones: G.cones, off: G.off, towed: towed, minutes: minutes, cost: 0, seconds: Math.round(G.t),
       damage: G.dmg, fresh: fresh, heat: G.plan.cfg === 'v8' && G.hot && G.moved > 300,
       // what the driver noticed, for working out the cause back in the garage
       symptoms: list.filter(function (i) { return i.cause; }).map(function (i) { return { effect: i.effect, symptom: i.symptom, cause: i.cause, part: i.part, known: i.known }; }) };
@@ -1329,6 +1453,8 @@ window.ShadetreeDrive = (function () {
       w.pivot.rotation.y = (w.front ? G.steer + (w.left ? c.toeL || 0 : c.toeR || 0) : 0) + wob;
     });
     c.body.rotation.y = c.crab || 0;
+    W.line.visible = !!G.winch;
+    if (G.winch) { var lp = W.line.geometry.attributes.position; lp.setXYZ(0, G.x + f.x * 1.9, G.y + 0.72, G.z + f.z * 1.9); lp.setXYZ(1, G.winch.x, ground(G.winch.x, G.winch.z) + 0.9, G.winch.z); lp.needsUpdate = true; }
     if (G.muddy !== c.muddyShown) {
       c.muddyShown = G.muddy;
       c.P.paint.color.setHex(0x566b3e).lerp(new THREE.Color(0x5a4a36), G.muddy * 0.7);
@@ -1381,7 +1507,7 @@ window.ShadetreeDrive = (function () {
   function showTasks() {
     var el = G.host.querySelector('.drv-tasks');
     if (G.free) {
-      var fk = 'free' + Object.keys(G.been).join() + Object.keys(G.jumped).length + Math.round(G.bestAir);
+      var fk = 'free' + Object.keys(G.been).join() + Object.keys(G.jumped).length + Math.round(G.bestAir) + (G.lap ? Math.floor(G.t - G.lap.t0) : '') + (G.run ? Math.floor(G.run.until - G.t) : '') + G.runs + (G.hill ? 'h' : '');
       if (G.taskKey === fk) return;
       G.taskKey = fk;
       function seen(id) { return '<span class="badge ' + (G.been[id] ? 'done">been' : 'locked">go') + '</span> '; }
@@ -1390,7 +1516,12 @@ window.ShadetreeDrive = (function () {
         '<div class="drv-task">' + seen('east') + "Dusty's East Yard: straight on where the first bend turns</div>" +
         '<div class="drv-task">' + seen('creek') + "Dusty's Creek Yard: left off the back straight, through the creek and over the rocks</div>" +
         '<div class="drv-task"><span class="badge ' + (Object.keys(G.jumped).length === JUMPS.length ? 'done' : 'locked') + '">' + Object.keys(G.jumped).length + ' of ' + JUMPS.length + '</span> Jumps found' + (G.bestAir ? ' &middot; longest ' + Math.round(G.bestAir) + ' m' : '') + '</div>' +
-        '<p class="sub">Stop at one to do business. Back into the garage and stop to finish. N turns day to night.</p>';
+        (G.run ? '<div class="drv-task drv-run"><span class="badge ' + (G.run.until - G.t < 15 ? 'failed' : 'ready') + '">' + mmss(Math.max(0, Math.floor(G.run.until - G.t))).replace(/\.0$/, '') + '</span> ' + esc(cap1(G.run.cargo)) + ' to <strong>' + esc(G.run.toName) + '</strong></div>' : '') +
+        '<h3>Records</h3>' +
+        '<div class="drv-task">Lap ' + (G.lap ? '<strong>' + mmss(Math.floor(G.t - G.lap.t0)).replace(/\.0$/, '') + '</strong> &middot; ' : '') + 'best ' + (REC.lap ? mmss(REC.lap) : 'none yet') + '</div>' +
+        '<div class="drv-task">Hill climb ' + (G.hill ? '<strong>on</strong> &middot; ' : '') + 'best ' + (REC.hill ? REC.hill.toFixed(1) + ' s' : 'none yet') + '</div>' +
+        '<div class="drv-task">Longest jump ' + (Object.keys(REC.jump).length ? Math.max.apply(null, Object.keys(REC.jump).map(function (j) { return REC.jump[j]; })).toFixed(0) + ' m' : 'none yet') + ' &middot; runs for Dusty ' + (REC.runs || 0) + ' ($' + (REC.earned || 0) + ')</div>' +
+        '<p class="sub">Stop at a place to do business or take a parts run. The lap clock starts over the line past the shop. E is the winch.</p>';
       return;
     }
     var key = TASKS.map(function (t) { return G.tasks[t[0]]; }).join() + TRAILTASKS.map(function (t) { return G.trail[t[0]]; }).join() + G.hits + G.off + !!G.said.trail;
@@ -1484,7 +1615,7 @@ window.ShadetreeDrive = (function () {
     // for tests: read the drive, press keys, and run time forward without waiting for frames
     _state: function () { return G; }, _w: function () { return W; }, _keys: function (k) { if (G) G.keys = k; },
     _run: function (seconds, dt, blind) { dt = dt || 1 / 60; for (var t = 0; G && !G.over && t < seconds; t += dt) step(dt); if (G && !blind) { draw(dt); hud(); } },
-    _mud: MUD, _dents: function () { applyDents(G.dent); }, _jumps: JUMPS, _remote: remote, _onPremises: onPremises,
+    _path: pathAt, _mud: MUD, _winch: function () { winchKey(); }, _rec: function () { return REC; }, _place: function (a) { placeAct(a); }, _dents: function () { applyDents(G.dent); }, _jumps: JUMPS, _remote: remote, _onPremises: onPremises,
     _places: { PLACES: PLACES, YARD: YARD, STORE: STORE, CREEK: CREEK, ROCKS: ROCKS, rockAt: rockAt, spurAt: spurAt },
     _road: { pathAt: pathAt, roadAt: roadAt, ground: ground, surface: surface, L: L, RAD: RAD, STOP: STOP, START: START, GAR: GAR, WAY: WAY, TRAIL: TRAIL, HILL: HILL, LEDGE: LEDGE } };
 })();

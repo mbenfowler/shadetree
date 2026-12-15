@@ -643,6 +643,7 @@
     // ---------- out in the world: the parts counter in town and the two junkyards ----------
     world: {
       money: function () { return { spent: state.spent || 0, budget: state.budget || 0 }; },
+      earn: function (n) { state.budget = (state.budget || 0) + (Number(n) || 0); save(); },         // paid for a parts run: it goes into the project's budget
       store: function () { return { ordered: Object.keys(state.bom).filter(function (id) { return state.bom[id].status === 'ordered'; }).length, cb: !!state.cb, cbPrice: 60 }; },
       storeDo: function (what) {
         var n = 0;
