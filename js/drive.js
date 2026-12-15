@@ -85,6 +85,26 @@ window.ShadetreeDrive = (function () {
     return z >= 0 ? { seg: 'near', s: x + L / 2, d: Math.abs(z - RAD) } : { seg: 'far', s: L + c + L / 2 - x, d: Math.abs(z + RAD) };
   }
 
+  // ---------- jumps ----------
+  // A ramp starts at (x, z), runs len metres along heading dir and rises to h at the lip. Most are dressed as something that belongs there.
+  var JUMPS = [{ id: 'slab', x: -33.5, z: -55.5, dir: Math.PI, len: 8, w: 3.8, h: 1.15, p: 1.25 },        // a tilted rock slab on the creek bank: clear the water, if you are quick enough
+    { id: 'trailer', x: 207, z: 7.5, dir: -Math.PI / 2, len: 9, w: 2.6, h: 1.2, p: 1 },                    // a tilt-bed trailer left on the verge outside Dusty's
+    { id: 'hay', x: 95, z: -15, dir: Math.PI / 2, len: 7, w: 3.2, h: 1.0, p: 1 },                          // a barn door on hay bales, out in the field
+    { id: 'berm', x: -10, z: 56.5, dir: Math.PI / 2, len: 14, w: 5, h: 1.3, p: 1.25 },                     // a grassy bank behind the power poles
+    { id: 'kicker', x: 120, z: 22, dir: Math.PI, len: 6, w: 3.2, h: 1.3, p: 1 }];                          // and one that is not hiding
+  JUMPS.forEach(function (j) { j.sin = Math.sin(j.dir); j.cos = Math.cos(j.dir); });
+  function jumpHit(x, z) {
+    for (var i = 0; i < JUMPS.length; i++) {
+      var j = JUMPS[i], dx = x - j.x, dz = z - j.z, s = dx * j.sin + dz * j.cos;
+      if (s >= 0 && s <= j.len && Math.abs(dx * j.cos - dz * j.sin) <= j.w / 2) return { j: j, y: j.h * Math.pow(s / j.len, j.p) };
+    }
+    return null;
+  }
+  function jumpAt(x, z) { if (x > -45 && x < 85 && Math.abs(z) < 40) return 0; var k = jumpHit(x, z); return k ? k.y : 0; }
+  function nearJump(x, z) {                                    // the run-up and the landing: nothing grows there
+    return JUMPS.some(function (j) { var dx = x - j.x, dz = z - j.z, s = dx * j.sin + dz * j.cos; return s > -26 && s < j.len + 34 && Math.abs(dx * j.cos - dz * j.sin) < 5.5; });
+  }
+
   // ---------- the ground off the road ----------
   // The ledge: a steep rock face on its east side, a flat top, and a long ramp down to the west.
   function ledgeAt(x, z) {
@@ -93,7 +113,7 @@ window.ShadetreeDrive = (function () {
     return LEDGE.h * clamp(k, 0, 1) * clamp(Math.min(z - LEDGE.z0, LEDGE.z1 - z), 0, 1);
   }
   function ground(x, z) {
-    if (!inside(PATCH, x, z)) return rockAt(x, z) - (inside(CREEK, x, z) ? 0.38 * Math.sin(Math.PI * (z - CREEK.z0) / (CREEK.z1 - CREEK.z0)) : 0);
+    if (!inside(PATCH, x, z)) return jumpAt(x, z) + rockAt(x, z) - (inside(CREEK, x, z) ? 0.38 * Math.sin(Math.PI * (z - CREEK.z0) / (CREEK.z1 - CREEK.z0)) : 0);
     var dx = x - HILL.x, dz = z - HILL.z;
     return HILL.h * Math.exp(-(dx * dx + dz * dz) / (2 * HILL.s * HILL.s)) + ledgeAt(x, z);
   }
@@ -110,6 +130,7 @@ window.ShadetreeDrive = (function () {
   function surface(x, z) {
     if (roadAt(x, z).d < HALF + 0.5) return 'road';
     if (inside(LOT, x, z, 0.2) || inside(WAY, x, z, 0.4) || placeAt(x, z)) return 'yard';
+    if (jumpAt(x, z) > 0) return 'trail';
     if (inside(CREEK, x, z)) return 'water';
     var sp = spurAt(x, z);
     if (sp) return sp === 'paved' ? 'road' : 'trail';
@@ -270,7 +291,7 @@ window.ShadetreeDrive = (function () {
     var r = rng(21), trunk = mat(0x4b3a2b), leaf = [mat(0x3f5a35), mat(0x4a6638), mat(0x36502f)], n = 0, i;
     while (n < 110) {
       var x = (r() - 0.5) * 520, z = (r() - 0.5) * 300;
-      if (roadAt(x, z).d < 10 || inside(LOT, x, z, 6) || inside(WAY, x, z, 8) || inside(PATCH, x, z, 2) || inside(STORE, x, z, 5) || inside(YARD.east, x, z, 5) || inside(YARD.creek, x, z, 5) || inside(CREEK, x, z, 2) ||
+      if (nearJump(x, z) || roadAt(x, z).d < 10 || inside(LOT, x, z, 6) || inside(WAY, x, z, 8) || inside(PATCH, x, z, 2) || inside(STORE, x, z, 5) || inside(YARD.east, x, z, 5) || inside(YARD.creek, x, z, 5) || inside(CREEK, x, z, 2) ||
         (x > 80 && x < 100 && z > 45 && z < 90) || (x > 165 && x < 215 && Math.abs(z) < 9) || (x > -55 && x < -27 && z < -45 && z > -128)) continue;
       var h = 4 + r() * 5;
       cyl(sc, 0.25, h * 0.4, x, h * 0.2, z, trunk);
@@ -287,6 +308,53 @@ window.ShadetreeDrive = (function () {
       var a = i / 9 * Math.PI * 2, hill = new THREE.Mesh(new THREE.SphereGeometry(90 + r() * 60, 12, 8), mat(0x566546));
       hill.position.set(Math.cos(a) * 430, -45, Math.sin(a) * 330); hill.scale.y = 0.5; sc.add(hill);
     }
+  }
+
+  function buildJumps(sc) {
+    var r = rng(77);
+    JUMPS.forEach(function (j) {
+      var g = new THREE.Group(), tilt = -Math.atan(j.h / j.len), run = Math.hypot(j.len, j.h), i;
+      g.position.set(j.x, 0, j.z); g.rotation.y = j.dir; sc.add(g);                  // inside the group: z runs up the ramp, x across it
+      function wedge(color) {                                                        // a solid ramp that follows the real profile
+        var v = [], n = 10, hw = j.w / 2;
+        function quad(a, b, c, d) { v.push.apply(v, a.concat(b, c, a, c, d)); }
+        for (i = 0; i < n; i++) {
+          var z0 = j.len * i / n, z1 = j.len * (i + 1) / n, y0 = j.h * Math.pow(i / n, j.p), y1 = j.h * Math.pow((i + 1) / n, j.p);
+          quad([-hw, y0, z0], [hw, y0, z0], [hw, y1, z1], [-hw, y1, z1]);
+          quad([-hw, 0, z0], [-hw, y0, z0], [-hw, y1, z1], [-hw, 0, z1]); quad([hw, 0, z1], [hw, y1, z1], [hw, y0, z0], [hw, 0, z0]);
+        }
+        quad([hw, 0, j.len], [-hw, 0, j.len], [-hw, j.h, j.len], [hw, j.h, j.len]);
+        var geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); geo.computeVertexNormals();
+        var m = new THREE.Mesh(geo, mat(color, { side: THREE.DoubleSide, flatShading: true })); g.add(m); return m;
+      }
+      function deck(color, thick) { var m = box(g, j.w, thick, run, 0, j.h / 2 - thick / 2, j.len / 2, color); m.rotation.x = tilt; return m; }
+      if (j.id === 'slab') {
+        wedge(0x8d8a84);
+        for (i = 0; i < 7; i++) { var k = new THREE.Mesh(new THREE.SphereGeometry(0.4 + r() * 0.5, 6, 5), mat(i % 2 ? 0x7d7a72 : 0x8f8b80)); k.position.set((i % 2 ? 1 : -1) * (j.w / 2 + 0.3 + r() * 0.8), 0.1, 1 + r() * 7); k.scale.y = 0.6; g.add(k); }
+      } else if (j.id === 'berm') {
+        wedge(0x5a6843);
+        for (i = 0; i < 6; i++) { var b = new THREE.Mesh(new THREE.SphereGeometry(0.5 + r() * 0.4, 7, 5), mat(i % 2 ? 0x3f5a35 : 0x4a6638)); b.position.set(j.w / 2 + 0.2 + r() * 0.5, 0.3, 1 + i * 2.3 + r()); b.scale.y = 0.75; g.add(b); }
+        for (i = 0; i < 5; i++) box(g, 0.1, 1.1, 0.1, j.w / 2 + 1.3, 0.55, i * 3.4, 0x6b5438);                  // what is left of a fence
+        box(g, 0.05, 0.08, 13.6, j.w / 2 + 1.3, 0.9, 6.8, 0x6b5438);
+      } else if (j.id === 'trailer') {
+        deck(0x6b5438, 0.1);
+        [-1, 1].forEach(function (sd) { var rail = box(g, 0.12, 0.16, run, sd * (j.w / 2 + 0.06), j.h / 2 - 0.05, j.len / 2, 0x9a5a22); rail.rotation.x = tilt;
+          cyl(g, 0.36, 0.24, sd * (j.w / 2 + 0.2), 0.36, 4.6, 0x17181a, null, 12).rotation.z = Math.PI / 2; });
+        box(g, j.w * 0.7, 0.12, 0.12, 0, 0.36, 4.6, 0x3a3a3a);
+        box(g, 0.14, j.h - 0.1, 0.14, 0, (j.h - 0.1) / 2, j.len - 0.3, 0x6f7479); box(g, 0.5, 0.05, 0.5, 0, 0.03, j.len - 0.3, 0x6f7479);   // the jack holding the nose up
+        box(g, 0.12, 0.12, 1.5, 0, j.h - 0.12, j.len + 0.7, 0x9a5a22);                                         // hitch
+      } else if (j.id === 'hay') {
+        deck(0x7a5a38, 0.08);
+        [[-0.9, 3.3, 0.4], [0.9, 3.3, 0.4], [-0.9, 5.0, 0.62], [0.9, 5.0, 0.62]].forEach(function (b) { box(g, 1.2, b[2], 0.8, b[0], b[2] / 2, b[1], 0xc9a94e); });
+        cyl(g, 0.47, j.w - 0.2, 0, 0.47, 6.45, 0xc4a246, null, 14).rotation.z = Math.PI / 2;
+        [[2.6, 2], [3.1, 5.5], [-2.7, 6.5]].forEach(function (b) { cyl(g, 0.55, 1.2, b[0], 0.55, b[1], 0xc4a246, null, 14).rotation.x = Math.PI / 2; });
+      } else {
+        wedge(0x8a6f4a);
+        [-1, 1].forEach(function (sd) { for (i = 0; i < 6; i++) box(g, 0.04, 0.2, 0.55, sd * (j.w / 2 + 0.02), j.h * (i + 0.5) / 6 * 0.8, (i + 0.5), i % 2 ? 0xe6e6e0 : 0xc0392b).rotation.x = tilt; });
+        cyl(sc, 0.05, 2.6, j.x + 2.6, 1.3, j.z + 2, 0x6f7479);
+        board(sc, ['JUMP', '>>>'], 1.6, 1, '#c0392b', '#f2e6c8', j.x + 2.6, 2.4, j.z + 2, 0); board(sc, ['JUMP', '>>>'], 1.6, 1, '#c0392b', '#f2e6c8', j.x + 2.6, 2.4, j.z + 2, Math.PI);
+      }
+    });
   }
 
   // The infield: a hill, a rock ledge and a dirt trail over both, drawn as one sheet of ground.
@@ -479,6 +547,7 @@ window.ShadetreeDrive = (function () {
     world.cones = buildCones(sc);
     world.car = buildCar(sc);
     buildPlaces(sc, world);
+    buildJumps(sc);
     world.puffs = []; world.pools = [];
     for (i = 0; i < 44; i++) {
       var p = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
@@ -599,7 +668,7 @@ window.ShadetreeDrive = (function () {
     host.querySelector('.drv-cb input').addEventListener('focus', function () { if (G) G.keys = {}; });
     G.cbKey = ''; G.sentAt = -1;
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey); window.addEventListener('resize', resize);
-    G.carHit = {}; G.free = !!o.free; G.dark = 0; G.night = false; G.place = null; G.placeShut = null; G.placeSay = ''; G.wetUntil = 0; G.rockT = 0; G.been = {};
+    G.carHit = {}; G.air = false; G.vy = 0; G.gy = 0; G.gvy = 0; G.gx = G.x; G.gz = G.z; G.airSlope = 0; G.airT = 0; G.jumped = {}; G.bestAir = 0; G.free = !!o.free; G.dark = 0; G.night = false; G.place = null; G.placeShut = null; G.placeSay = ''; G.wetUntil = 0; G.rockT = 0; G.been = {};
     if (G.free) G.stage = 9;                                   // no test: none of the stages apply
     if (o.world) Object.keys(W.lots).forEach(function (id) { o.world.yard(id).lots.forEach(function (l) { W.lots[id][l.lot].paint.color.setHex(l.hex); }); });
     G.snd = o.sound ? startSound() : null;
@@ -843,7 +912,27 @@ window.ShadetreeDrive = (function () {
     // the ground under the axles
     var f = fwd(), hf = ground(G.x + f.x * 1.22, G.z + f.z * 1.22), hr = ground(G.x - f.x * 1.22, G.z - f.z * 1.22);
     var slope = (hf - hr) / 2.44, surf = surface(G.x, G.z), dirt = surf === 'trail' || surf === 'grass' || surf === 'water';
-    G.slope = slope; G.y = (hf + hr) / 2; G.surf = surf;
+    // on the ground it follows the ground; when the ground drops away faster than it can fall, it flies
+    var yg = (hf + hr) / 2, gvy = (yg - G.gy) / dt, hopped = Math.hypot(G.x - G.gx, G.z - G.gz) > 3;       // hopped: it was put somewhere else
+    G.gy = yg; G.gx = G.x; G.gz = G.z;
+    if (hopped) { G.air = false; G.y = yg; gvy = 0; }
+    else if (G.air) {
+      G.vy -= 9.81 * dt; G.y += G.vy * dt; G.airT += dt; G.airSlope += (-0.1 - G.airSlope) * Math.min(1, dt * 1.1);
+      if (G.y <= yg) {
+        var impact = gvy - G.vy, far = Math.hypot(G.x - G.airFrom.x, G.z - G.airFrom.z);
+        G.air = false; G.y = yg;
+        S.hv -= Math.min(3.2, impact * 0.5); G.thump = Math.max(G.thump, Math.min(1, impact / 7)); G.shake = Math.max(G.shake, Math.min(1, impact / 9));
+        if (G.airT > 0.3) { G.bestAir = Math.max(G.bestAir, far); status('Air: ' + far.toFixed(0) + ' m, ' + G.airT.toFixed(1) + ' s.', ''); G.taskKey = ''; }
+        if (impact > 7) crash('under', 7 + (impact - 7) * 6);
+      }
+    } else if (G.gvy - gvy > 3 && Math.abs(G.v) > 2.5) {
+      var from = jumpHit(G.x - f.x * 1.5 * Math.sign(G.v), G.z - f.z * 1.5 * Math.sign(G.v));
+      if (from) G.jumped[from.j.id] = true;
+      G.air = true; G.vy = G.gvy; G.airT = 0; G.airFrom = { x: G.x, z: G.z }; G.airSlope = G.slope; G.y += G.vy * dt;
+    } else G.y = yg;
+    if (!G.air) G.gvy = gvy;
+    if (G.air) slope = 0;
+    G.slope = G.air ? G.airSlope : slope; G.surf = surf;
     G.tilt = (ground(G.x + f.z * 0.8, G.z - f.x * 0.8) - ground(G.x - f.z * 0.8, G.z + f.x * 0.8)) / 1.6;
 
     // pedals: gas ahead, brake behind; held at a standstill, the brake becomes reverse. Shift is a light foot.
@@ -880,9 +969,11 @@ window.ShadetreeDrive = (function () {
     if (G.spin && !G.low && slope * G.dir > 0.1 && surf === 'trail' && acc('spin', true) > 1.2) once('low', function () { tell(line('lowrange')); });
     if (running && !G.drive && thr > 0.3 && acc('nomove', true) > 1.5) incident(has('nomove') ? 'nomove' : G.order[G.order.length - 1] || 'nomove', 'note');
     a -= 9.81 * slope;
+    if (G.air) a = 0;                                          // nothing to push against
     G.v += a * dt;
     var res = 0.22 + 0.0008 * G.v * G.v + (surf === 'grass' ? 2.4 : surf === 'water' ? 3.4 : surf === 'trail' ? 0.5 : 0) + (running && G.drive ? (G.low ? 1.6 : 0.5) * (1 - thr) : 0) +
       brake * 9.5 + (G.dragging ? 2.5 : 0) + (G.eng === 'dead' ? 1.2 : 0);
+    if (G.air) res = 0.1;
     if (Math.abs(G.v) <= res * dt) { if (Math.abs(a) <= res) G.v = 0; } else G.v -= Math.sign(G.v) * res * dt;
     if (G.dir < 0) G.v = Math.max(G.v, -5.5);
     speed = Math.abs(G.v);
@@ -906,9 +997,17 @@ window.ShadetreeDrive = (function () {
     var yaw = G.v / 2.4 * Math.tan(G.steer + bias), lim = (dirt ? 5.5 : 8.5) / Math.max(speed, 0.1);
     G.slide = Math.max(0, Math.min(1, (Math.abs(yaw) / lim - 0.85) * 4)) * (speed > 5 ? 1 : 0);
     if (Math.abs(yaw) > lim) yaw = Math.sign(yaw) * lim;
+    if (G.air) { yaw = 0; G.slide = 0; }
     G.h += yaw * dt; G.lat = yaw * G.v;
-    var px = G.x, pfx = G.x + f.x * 1.22;
+    var px = G.x, pz = G.z, pfx = G.x + f.x * 1.22;
     G.x += Math.sin(G.h) * G.v * dt; G.z += Math.cos(G.h) * G.v * dt;
+    // the tall end and the sides of a ramp are a wall
+    var lead = 1.22 * Math.sign(G.v || 1);
+    if (!G.air && jumpAt(G.x + Math.sin(G.h) * lead, G.z + Math.cos(G.h) * lead) - G.y > 0.55) {
+      G.x = px; G.z = pz;
+      if (speed > 0.9 && G.t - G.lastHit > 0.6) crash(G.v > 0 ? 'front' : 'rear', speed * MPH);
+      G.lastHit = G.t; G.v *= -0.15;
+    }
     collide();
     speed = Math.abs(G.v);
 
@@ -926,11 +1025,11 @@ window.ShadetreeDrive = (function () {
     if (G.z < 60) G.left = true;
     var tk = G.tasks, mph = speed * MPH;
     // water and rocks
-    if (surf === 'water') {
+    if (surf === 'water' && !G.air) {
       if (speed > 1.5 && Math.random() < dt * 20) puff(G.x + (Math.random() - 0.5) * 1.6, G.y + 0.5, G.z + (Math.random() - 0.5) * 2, 0xdfeaf0, 0.5, 2.2, 0.6);
       if (mph > 14 && G.eng === 'on') { G.eng = 'off'; G.wetUntil = G.t + 4; status('Too fast into the water. It drowned the ignition. Let it sit, then press I.', 'bad'); once('wet', function () { tell('Walking pace through water. Always.'); }); }
     }
-    if (rockAt(G.x + Math.sin(G.h) * 1.2, G.z + Math.cos(G.h) * 1.2) > 0.1) {
+    if (!G.air && rockAt(G.x + Math.sin(G.h) * 1.2, G.z + Math.cos(G.h) * 1.2) > 0.1) {
       G.jolt = Math.max(G.jolt || 0, Math.min(1, speed / 5));
       if (mph > 9 && G.t > G.rockT) { G.rockT = G.t + 1.5; crash('under', mph); status('That was a rock. Crawl through these.', 'warn'); }
     }
@@ -1211,7 +1310,7 @@ window.ShadetreeDrive = (function () {
   function showTasks() {
     var el = G.host.querySelector('.drv-tasks');
     if (G.free) {
-      var fk = 'free' + Object.keys(G.been).join();
+      var fk = 'free' + Object.keys(G.been).join() + Object.keys(G.jumped).length + Math.round(G.bestAir);
       if (G.taskKey === fk) return;
       G.taskKey = fk;
       function seen(id) { return '<span class="badge ' + (G.been[id] ? 'done">been' : 'locked">go') + '</span> '; }
@@ -1219,6 +1318,7 @@ window.ShadetreeDrive = (function () {
         '<div class="drv-task">' + seen('store') + 'Parts counter in town: left off the first straight, at the PARTS sign</div>' +
         '<div class="drv-task">' + seen('east') + "Dusty's East Yard: straight on where the first bend turns</div>" +
         '<div class="drv-task">' + seen('creek') + "Dusty's Creek Yard: left off the back straight, through the creek and over the rocks</div>" +
+        '<div class="drv-task"><span class="badge ' + (Object.keys(G.jumped).length === JUMPS.length ? 'done' : 'locked') + '">' + Object.keys(G.jumped).length + ' of ' + JUMPS.length + '</span> Jumps found' + (G.bestAir ? ' &middot; longest ' + Math.round(G.bestAir) + ' m' : '') + '</div>' +
         '<p class="sub">Stop at one to do business. Back into the garage and stop to finish. N turns day to night.</p>';
       return;
     }
@@ -1313,7 +1413,7 @@ window.ShadetreeDrive = (function () {
     // for tests: read the drive, press keys, and run time forward without waiting for frames
     _state: function () { return G; }, _w: function () { return W; }, _keys: function (k) { if (G) G.keys = k; },
     _run: function (seconds, dt, blind) { dt = dt || 1 / 60; for (var t = 0; G && !G.over && t < seconds; t += dt) step(dt); if (G && !blind) { draw(dt); hud(); } },
-    _remote: remote, _onPremises: onPremises,
+    _jumps: JUMPS, _remote: remote, _onPremises: onPremises,
     _places: { PLACES: PLACES, YARD: YARD, STORE: STORE, CREEK: CREEK, ROCKS: ROCKS, rockAt: rockAt, spurAt: spurAt },
     _road: { pathAt: pathAt, roadAt: roadAt, ground: ground, surface: surface, L: L, RAD: RAD, STOP: STOP, START: START, GAR: GAR, WAY: WAY, TRAIL: TRAIL, HILL: HILL, LEDGE: LEDGE } };
 })();

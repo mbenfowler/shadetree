@@ -72,6 +72,7 @@ Socket sizes, seized bolts, symptoms, minutes and dollar figures are game drafts
 - **The parts counter in town** (left off the first straight, at the PARTS sign). Stop in the lot. Collect anything marked Ordered on the Parts tab, and buy a CB radio.
 - **Dusty's East Yard** (straight on where the first bend turns) and **Dusty's Creek Yard** (left off the back straight). Three trucks in each. Every engine has a condition nobody will tell you: good, worn out, seized, blown head gasket, or a bearing on its way out. Four checks give clues and cost shop time. Some faults hide from some checks. Haggle once per truck; it can go either way. The creek yard is cheaper and always has one good engine, and you have to get there.
 - **The creek**: walking pace, or it drowns the ignition. **The rocks**: crawl, or they find the tie rods and the oil pan.
+- **Jumps.** Five of them. One has a sign. The other four look like things that happen to be lying about. The panel on a free drive counts the ones you have found and your longest flight. Land too hard and the underside pays for it.
 - **N** turns day to night. The headlights only work if the battery, grounds and feeds are connected.
 
 A bad junkyard engine says nothing before the drive. It shows up on the road, and it stays until you strip and rebuild it (an action on the engine, $1,400 and eight hours).
