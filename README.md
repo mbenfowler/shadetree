@@ -69,7 +69,7 @@ Socket sizes, seized bolts, symptoms, minutes and dollar figures are game drafts
 
 The Vehicle tab is the inside of the same patched lean-to the driving test starts from: tin walls, the workbench across the back, one bulb. Walls are drawn on the inside only, so the camera can stand outside and look in.
 
-There is a radio on the bench. Click it to go round the dial, or use the Radio control in the toolbar. Three stations: talk, classic rock and bluegrass. Nothing is recorded. `js/radio.js` makes every note up from oscillators and noise, the songs are its own, and the talking and singing are wordless. Stations run on the clock, so they carry on when nobody is listening.
+There is a radio on the bench. Click it to go round the dial, or use the Radio control in the toolbar. Eight stations: talk, classic rock, bluegrass, outlaw country, surf rock, mariachi, a ball game, and a far-off station that is mostly static in the shop and comes in clear from the top of the hill on the trail. Nothing is recorded. `js/radio.js` makes every note up from oscillators and noise, the songs are its own, and the talking and singing are wordless. Stations run on the clock, so they carry on when nobody is listening.
 
 The Jeep has its own set: press **R** on a drive to switch it on and off, and use the arrow buttons on the dash to change station. It needs the battery connected, and it drops out when the electrics do.
 

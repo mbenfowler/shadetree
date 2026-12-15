@@ -921,7 +921,9 @@ window.ShadetreeDrive = (function () {
     var e = G.el, dead = has('gaugesdead') && G.eng === 'on', flick = has('electrical') && G.cut > 0, on = G.eng === 'on', speed = Math.abs(G.v);
     function put(el, v, cls) { if (el.textContent !== String(v)) el.textContent = v; if (cls != null && el.className !== cls) el.className = cls; }
     put(e.mph, Math.round(speed * MPH));
-    if (RADIO) { var pw = carPower(); RADIO.power(pw); put(e.radio, 'Radio: ' + (pw ? RADIO.describe(RADIO.state().car) : 'no power')); }
+    if (RADIO) { var pw = carPower(); RADIO.power(pw); RADIO.reception(0.12 + 0.88 * clamp(G.y / (HILL.h * 0.92), 0, 1));   // the far-off station comes in as you climb
+      var rs = RADIO.state();
+      put(e.radio, 'Radio: ' + (pw ? RADIO.describe(rs.car) + (rs.car === 'far' ? ' \u00b7 signal ' + Math.round(rs.signal * 100) + '%' : '') : 'no power')); }
     put(e.rpm, flick ? '--' : Math.round(G.rpm / 50) * 50);
     put(e.gear, G.eng !== 'on' ? (G.eng === 'crank' ? 'START' : 'OFF') : !G.drive ? 'N?' : G.dir < 0 ? 'R' : 'D' + (G.gear + 1));
     put(e.oil, dead || flick ? '--' : Math.round(G.psi), 'v' + (!dead && on && G.psi < 12 ? ' hot' : ''));
