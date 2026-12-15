@@ -8,7 +8,7 @@ Every figure in the game was drafted from general knowledge. This is the list of
 
 Facts such as a torque figure or a thread size are free to record. Do not copy a manual's wording or drawings.
 
-50 of 50 figures still need checking.
+45 of 50 figures still need checking.
 
 ## Donor truck manual
 
@@ -38,18 +38,6 @@ Look under the 2002 full-size GM pickup with the 5.3L V8 and the four-speed auto
 | Compressor mounting bolts (with air conditioning) | Air conditioning | 3 | M10 x 1.5 | 15 mm | 37 lb-ft | | |
 | Hose block bolts at the compressor (with air conditioning) | Air conditioning | 2 | M8 x 1.25 | 13 mm | 12 lb-ft | | |
 | Cooler line fittings at the transmission (automatic only) | Shifter and cooler lines | 2 | flare nut | 18 mm | 28 lb-ft | | |
-
-## Jeep manual
-
-Look under the 1998 Wrangler with the 4.0L six, the five-speed manual and the part-time transfer case.
-
-| Fastener | Step | Qty | Size (draft) | Socket (draft) | Torque (draft) | Found | Source |
-|---|---|---|---|---|---|---|---|
-| Transfer case mounting nuts (automatic only) | Transfer case: new input gear, then install | 6 | M10 | 15 mm | 26 lb-ft | | |
-| Transfer case mounting nuts (manual only) | Transfer case back on | 6 | M10 | 15 mm | 26 lb-ft | | |
-| Skid plate to frame bolts | Transmission mount and skid plate | 6 | factory | 19 mm | not known | | |
-| U-joint strap bolts | Measure for and fit the driveshafts | 8 | 1/4-28 | 8 mm | 14 lb-ft | | |
-| Slave cylinder bolts (manual only) | Clutch hydraulics | 2 | M8 x 1.25 | 13 mm | 17 lb-ft | | |
 
 ## Swap kit instructions
 
@@ -99,9 +87,9 @@ From the donor truck manual, except where the swap changes them.
 
 | Item | Draft | Found | Source |
 |---|---|---|---|
-| AX-15 5-speed manual: gear ratios, first to fifth (Jeep manual) | 3.83, 2.33, 1.44, 1, 0.79 | | |
+| AX-15 5-speed manual: gear ratios, first to fifth (Jeep manual) | 3.83, 2.33, 1.44, 1, 0.79 | matches | 1998 TJ service manual, p. 21-38 |
 | Four-speed automatic: gear ratios, first to fourth (truck manual) | 3.06, 1.63, 1, 0.7 | | |
-| New Process 231 (NP231J) part-time: low range ratio (Jeep manual) | 2.72 | | |
+| New Process 231 (NP231J) part-time: low range ratio (Jeep manual) | 2.72 | matches | 1998 TJ service manual, p. 21-168 |
 
 ## On the Jeep itself
 
@@ -193,3 +181,17 @@ For each step, open the matching removal or installation procedure and fill in t
 - **Measure for and fit the driveshafts:** Fitting the slip-yoke eliminator is not a job in the game.
 - **Engine wiring:** Thinning the donor harness (which wires stay and which go) is not modelled. That needs the pinouts for both computer plugs.
 - **Fill every fluid:** Fluid types and capacities are not in the game.
+
+## Reported
+
+- **Clutch hydraulics:** The slave cylinder is held by nuts on studs, not bolts. The clutch master cylinder nuts (28 lb-ft) are not in the game. (1998 TJ service manual, p. 6-12, 6-13)
+- **Transmission mount and skid plate:** Transmission mount cushion to skid plate: nuts at 21 lb-ft. Cushion to transmission bracket: nuts at 30 lb-ft. Bracket to automatic transmission: bolts at 40 lb-ft. None are in the game. (1998 TJ service manual, p. 13-6, 9-67, 9-68)
+- **Transmission mount and skid plate:** The manual disagrees with itself on the skid plate bolts: 55 lb-ft in the frame and engine sections, 31 lb-ft in the gearbox section. The game uses 55. (1998 TJ service manual, p. 13-5, 9-68, 21-43)
+- **Measure for and fit the driveshafts:** The front driveshaft bolts to the transfer case yoke with its own bolts at 20 lb-ft; only the axle ends use straps. The stock rear shaft is a slip yoke with a dust boot clamp that is crimped on. Yokes are marked before removal so they go back the same way round. (1998 TJ service manual, p. 3-7, 3-8)
+- **Driveshafts out:** Mark both yokes of each shaft before undoing anything. The front shaft also has bolts at the transfer case end. The rear slides off the output shaft once its dust boot clamp is pried open. (1998 TJ service manual, p. 3-7, 3-8)
+- **Transfer case and transmission out:** Before the gearbox comes out: crankshaft position sensor removed (it breaks if left in), transfer case vent hose and shift linkage off, engine supported under the oil pan with a wood block, gearbox lowered about 3 in to release the shift lever retainer, clutch housing brace rod off, slave cylinder out of the housing. (1998 TJ service manual, p. 21-41, 21-42)
+- **Transfer case and transmission out:** Stock torques not in the game: clutch housing to engine 28 lb-ft, clutch housing to gearbox 27 lb-ft, rear crossmember to frame 31 lb-ft, gearbox to rear support 33 lb-ft. (1998 TJ service manual, p. 21-42)
+- **Drain coolant, remove radiator and fan:** The radiator is held by six bolts, not four (72 in-lb going back). The fan shroud has four of its own. The viscous fan and the drive belt come off first. (1998 TJ service manual, p. 7-26, 9-68)
+- **Exhaust off:** The 4.0L has a seal ring between manifold and pipe, replaced whenever it is apart. Flange nuts go back at 23 lb-ft. (1998 TJ service manual, p. 11-1, 11-4)
+- **Engine out:** Each stock front mount: undo the through-bolt nut first, then the insulator bolts and nuts, then pull the through-bolt. Going back: bracket to block 46 lb-ft, insulator 38 lb-ft, through-bolt nut 51 lb-ft. (1998 TJ service manual, p. 9-66)
+- **Engine out:** Engine removal also disconnects, none of which the game has as items: starter solenoid wires, generator plugs, coil and distributor plugs, oil pressure sender, harness ground at the dipstick tube stud, body ground at the engine, heater hoses, crankcase vent hoses, throttle and cruise cables, six injector plugs and the sensors on the intake. (1998 TJ service manual, p. 9-68)

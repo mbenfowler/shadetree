@@ -56,9 +56,9 @@ out += `## Gearing
 
 | Item | Draft | Found | Source |
 |---|---|---|---|
-| ${t.ax15.name}: gear ratios, first to fifth (Jeep manual) | ${t.ax15.gears.join(', ')} | | |
+| ${t.ax15.name}: gear ratios, first to fifth (Jeep manual) | ${t.ax15.gears.join(', ')} | ${t.ax15.source ? 'matches' : ''} | ${t.ax15.source || ''} |
 | Four-speed automatic: gear ratios, first to fourth (truck manual) | ${t['4l60e'].gears.join(', ')} | | |
-| ${tc.np231.name}: low range ratio (Jeep manual) | ${tc.np231.low} | | |
+| ${tc.np231.name}: low range ratio (Jeep manual) | ${tc.np231.low} | ${tc.np231.source ? 'matches' : ''} | ${tc.np231.source || ''} |
 
 ## On the Jeep itself
 

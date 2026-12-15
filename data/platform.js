@@ -3,11 +3,11 @@
 (function (root) {
   var data = {
     transmissions: {
-      ax15: { name: 'AX-15 5-speed manual', type: 'manual', gears: [3.83, 2.33, 1.44, 1.00, 0.79] },
+      ax15: { name: 'AX-15 5-speed manual', type: 'manual', gears: [3.83, 2.33, 1.44, 1.00, 0.79], source: '1998 TJ service manual, p. 21-38' },
       '4l60e': { name: '4L60E 4-speed automatic (from the donor truck)', type: 'auto', gears: [3.06, 1.63, 1.00, 0.70] }
     },
     transferCases: {
-      np231: { name: 'New Process 231 (NP231J) part-time', low: 2.72 }
+      np231: { name: 'New Process 231 (NP231J) part-time', low: 2.72, source: '1998 TJ service manual, p. 21-168' }
     },
     engines: {
       lm7: {

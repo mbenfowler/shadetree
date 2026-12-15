@@ -686,7 +686,7 @@ test('systems: every clamp, bracket and plug is on a part of the model', () => {
       const spec = hosts[0].bolts.find((b) => b.step === s.id && b.group === g.id);
       const count = spec.place.reduce((n, seg) => n + seg.count, 0);
       assert.strictEqual(count, g.qty, s.id + '/' + g.id + ': ' + count + ' places for ' + g.qty + ' fasteners');
-      assert(g.torque && g.torque.value > 0 && g.confidence && g.verified === false, g.id);
+      assert(g.torque && g.torque.value > 0 && g.confidence && (g.verified === false || !!g.source), g.id);   // unverified, or verified with a source on record
       assert([].concat(hosts[0].installedBy).indexOf(s.id) !== -1, g.id + ' is on a part fitted by another step');
     });
     (s.checks || []).filter((c) => c.type === 'phys').forEach((c) => Object.keys(c.needs).forEach((k) => {
