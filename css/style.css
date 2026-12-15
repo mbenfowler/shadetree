@@ -278,3 +278,7 @@ body.shop .v3d { margin-top: 6px; }
   .drv-cb { left: 8px; bottom: 30px; width: 250px; padding: 6px 8px; font-size: 12px; }
   .drv-place { right: 8px; top: 46px; width: 340px; max-height: calc(100% - 190px); }
 }
+
+.v3d-jobacts { margin: 2px 0 8px; }
+.v3d-jobacts button { font-size: 12px; padding: 3px 8px; }
+.v3d-job2 { border-left: 3px solid var(--accent); padding: 2px 0 4px 10px; margin: 2px 0 10px; }

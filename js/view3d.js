@@ -33,7 +33,7 @@ window.ShadetreeView = (function () {
 
   // Everything about the project that the view needs, worked out once per repaint.
   function snapshot() {
-    var st = api.state(), ctx = api.ctx(), steps = E.activeSteps(ctx, D.steps);
+    var st = api.state(), ctx = api.ctx(), steps = E.activeSteps(ctx, D.steps, true);
     var byId = {}, status = {}, ready = {};
     steps.forEach(function (s) {
       byId[s.id] = s;
@@ -651,6 +651,7 @@ window.ShadetreeView = (function () {
     animate(mesh, r.anim || (r.ok ? 'turn' : 'deny'));
     var text = r.text, kind = r.kind === 'ok' ? 'ok' : 'bad';
     if (r.ok && E.groupComplete(g, r.bolts)) text = g.name + (g.remove ? ': all out.' : ': every one has had its passes.');
+    if (r.jobDone) { text = r.jobDone; kind = 'ok'; view.group = null; }
     toast(text, kind);
     // smart parts: the moment the last fastener is out, the part comes off by itself
     if (r.ok && r.anim === 'loosen' && snap.st.smart && bolted(part) && !snap.off[hostId]) {
@@ -971,8 +972,10 @@ window.ShadetreeView = (function () {
       '<div>' + badge(g.confidence, g.confidence + ' confidence') + (g.verified ? badge('done', 'verified') : badge('unverified')) + '</div>' +
       (g.note ? '<p class="sub">' + esc(g.note) + '</p>' : '');
     if (!working()) html += '<p class="wait">Switch to Right now to work on these.</p>';
+    else if (where && snap.off[where.part.id] && /-old$/.test(where.part.id)) html += '<p class="wait">The ' + esc(lower(where.part.name)) + ' is off. Fit the new one from the Damage to repair card.</p>';
     else if (where && snap.off[where.part.id]) html += '<p class="wait">The ' + esc(lower(where.part.name)) + ' is set aside.' + (snap.st.smart ? ' It refits itself when you start on a bolt.' : ' Refit it first.') + '</p>';
     else if (!here) html += '<p class="wait">' + esc(where ? where.part.name : 'This part') + ' is not here yet. It turns up when its step opens.</p>';
+    if (step.id === 'x1') return html + '</div>';              // a road repair is not a step in the plan
     html += '<div class="v3d-row">' + badge(st.status, st.status.replace(/-/g, ' ')) + '<span class="g">' + esc(step.title) + '</span>' +
       '<button type="button" data-v="goto" data-id="' + esc(step.id) + '">Open</button></div>';
     if (!snap.done[step.id]) {
@@ -1076,9 +1079,28 @@ window.ShadetreeView = (function () {
     return '<div class="card"><h2 class="v3d-name">Fasteners</h2><p class="sub">Go turns the camera to face them. Then it is you, the tool tray and the bolts.</p>' + rows + '</div>';
   }
 
+  // The two ways to put damage right: pay to have it done, or open the job and do it with the bolts.
+  function jobHtml(snap, x) {
+    var job = (D.drive.damage[x.id] || {}).job, v = job && working() ? E.jobView(D, snap.st, job) : null;
+    if (!working()) return '';
+    var pay = '<button type="button" data-v="fixdamage" data-id="' + esc(x.id) + '">Pay to have it done &middot; ' + clock(x.minutes) + ' &middot; $' + x.cost + '</button>';
+    if (!v) return '<div class="actions v3d-jobacts">' + pay + '</div>';
+    if (!v.stage) return '<div class="actions v3d-jobacts"><button type="button" class="primary" data-v="jobopen" data-id="' + esc(job) + '">Fix it yourself &middot; $' + v.part + ' part</button>' + pay + '</div>';
+    var first = jobFirst[job] !== x.id && jobFirst[job] ? false : (jobFirst[job] = x.id, true);
+    if (!first) return '<p class="sub v3d-jobacts">Fixed by the same job.</p>';
+    return '<div class="v3d-job2"><p class="sub">' + (v.stage === 'strip' ? 'Step 1 of 2. Take the damaged ' + esc(v.name) + ' off: every fastener out.' : 'Step 2 of 2. The new ' + esc(v.name) + ' is on. Start each fastener by hand, run it in, then torque it.') + '</p>' +
+      v.groups.map(function (g) {
+        var b = v.stage === 'strip' ? badge(g.out === g.qty ? 'done' : 'ready', g.out + ' / ' + g.qty + ' out') : badge(g.ok ? 'done' : 'ready', g.ok ? 'torqued' : g.faults.length ? 'to do' : 'to fit');
+        return '<div class="v3d-row">' + b + '<span class="g">' + esc(g.name) + (g.faults.length ? '<br><span class="sub">' + esc(g.faults.join(', ')) + '</span>' : '') + '</span><button type="button" data-v="group" data-id="x1/' + esc(g.id) + '">Go</button></div>';
+      }).join('') +
+      (v.stage === 'strip' ? '<div class="actions"><button type="button" class="primary" data-v="jobfit" data-id="' + esc(job) + '"' + (v.canFit ? '' : ' disabled') + '>Fit the new ' + esc(v.name) + ' &middot; $' + v.part + '</button></div>' : '') + '</div>';
+  }
+  var jobFirst = {};
+
   // What the last drive left behind: damage to repair, and (with a silent mentor) symptoms to trace back to a part.
   function aftermathHtml(snap) {
     var html = '', syms = snap.st.symptoms || [], names = {};
+    jobFirst = {};
     D.modelParts.forEach(function (p) { names[p.id] = p.name; });
     if (syms.length) {
       html += '<div class="card"><h2 class="v3d-name">From the last drive</h2><p class="sub">This is what you noticed. Nobody told you why. Pick one, click the part on the Jeep you think is behind it, then press This is the cause. A wrong guess is fifteen minutes spent on a part that is fine.</p>' +
@@ -1091,14 +1113,15 @@ window.ShadetreeView = (function () {
     if (snap.damage.length) {
       html += '<div class="card"><h2 class="v3d-name">Damage to repair</h2><p class="sub">It stays on the Jeep, and does its harm on every drive, until it is fixed. Damaged parts glow red.</p>' + snap.damage.map(function (x) {
         return '<div class="v3d-row">' + badge(x.cosmetic ? 'warning' : 'failed', x.cosmetic ? ['', 'scuffed', 'bent', 'crushed'][x.level] : 'broken') + '<span class="g">' + esc(x.name) + '<br><span class="sub">' + esc(names[x.part] || '') + '</span></span>' +
-          '<button type="button" data-v="select" data-id="' + esc(x.part) + '">Go</button></div>';
+          '<button type="button" data-v="select" data-id="' + esc(x.part) + '">Go</button></div>' + jobHtml(snap, x);
       }).join('') + '</div>';
     }
     return html;
   }
   function panelHtml(snap) {
     if (view.mode === 'mock') return mockCard(snap);
-    var html = '', part = view.selected ? partById(view.selected) : null;
+    var html = '', part = view.selected ? partById(view.selected) : null, inJob = Object.keys(snap.st.jobs || {}).length > 0;
+    if (view.scene === 'vehicle' && working() && part && inJob) html += aftermathHtml(snap);       // a repair in hand stays in view while you are on its bolts
     if (part) html += partCard(part, snap);
     if (view.scene === 'vehicle' && !part) {
       html += '<div class="card"><p><strong>Two places to turn wrenches.</strong> The engine is built on the bench. The skid plate, mounts, transmission, transfer case and driveshaft are bolted up here on the Jeep.</p><div class="actions"><button type="button" class="primary" data-v="scene" data-id="bench">Go to the engine on the bench</button></div></div>';
@@ -1427,6 +1450,15 @@ window.ShadetreeView = (function () {
     else if (act === 'causes') view.showCauses = true;
     else if (act === 'drive') { view.predrive = E.driveCheck(snap.ctx, D, snap.st); view.askWalt = false; view.report = null; view.selected = null; view.group = null; }
     else if (act === 'driveask') view.askWalt = true;
+    else if (act === 'jobopen') {
+      var jo = api.job('open', id);
+      if (jo) { var jg = E.jobView(D, api.state(), id).groups[0]; view.group = { step: 'x1', group: jg.id }; view.selected = null; focusGroup('x1', jg.id); toast('The job is open. Take the old one off first.', 'ok'); }
+    }
+    else if (act === 'jobfit') {
+      var jf = api.job('fit', id);
+      if (jf) toast('New ' + jf.name + ' on. $' + jf.cost + '. Now every fastener back to its figure.', 'ok'); else toast('Every fastener has to be out first.', 'bad');
+      api.refreshTabs();
+    }
     else if (act === 'fixdamage') {
       var fixed = api.repairDamage(id);
       if (fixed) toast('Repaired: ' + lower(fixed.name) + '. ' + clock(fixed.minutes) + ' and $' + fixed.cost + '.' + (fixed.redo.length ? ' Now fit the ' + lower(fixed.redo.join(' and ')) + ' again.' : ''), 'ok');
@@ -1496,7 +1528,7 @@ window.ShadetreeView = (function () {
     view.predrive = null; running = false; host = null;
   }
 
-  return { mount: mount, unmount: unmount, view: view, _scene: function () { return S; }, _feet: feet, _walk: function (on) { setWalk(on); refresh(); }, _step: function (dt) { walkStep(dt); waltStep(dt); },
+  return { mount: mount, unmount: unmount, view: view, _scene: function () { return S; }, _bolt: function (step, group, i, host) { clickBolt({ step: step, group: group, index: i }, host); }, _feet: feet, _walk: function (on) { setWalk(on); refresh(); }, _step: function (dt) { walkStep(dt); waltStep(dt); },
     setScene: function (n) { setScene(n); refresh(); }, openGroup: focusGroup,
     hasBolts: function (s, g) { return !!hostOf(s, g); } };
 })();

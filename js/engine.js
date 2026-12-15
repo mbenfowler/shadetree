@@ -94,8 +94,9 @@
   }
 
   // ---------- steps ----------
-  function activeSteps(ctx, steps) {
-    var list = steps.filter(function (s) { return matches(s.when, ctx); });
+  // all: include the road-repair step, which is not part of the plan.
+  function activeSteps(ctx, steps, all) {
+    var list = steps.filter(function (s) { return (all || s.phase !== 'X') && matches(s.when, ctx); });
     var ids = {};
     list.forEach(function (s) { ids[s.id] = true; });
     return list.map(function (s) {
@@ -774,6 +775,57 @@
     });
     return { name: item.name, minutes: item.minutes, cost: item.cost, bolts: bolts, redo: redo };
   }
+  // ---------- road repairs done by hand ----------
+  // state.jobs = { job: 'strip' | 'fit' }. A job opens on damage whose definition names it. Strip: every fastener out. Fit: new part on, every fastener back to its figure.
+  function jobGroups(data, job) {
+    var step = data.steps.filter(function (s) { return s.id === 'x1'; })[0], def = ((data.drive || {}).repairs || {})[job];
+    return step && def ? def.groups.map(function (id) { return step.fasteners.filter(function (f) { return f.id === id; })[0]; }).filter(Boolean) : [];
+  }
+  function jobDamage(data, state, job) { return Object.keys(state.damage || {}).filter(function (id) { return ((data.drive.damage || {})[id] || {}).job === job; }); }
+  // Returns { id, name, part, stage, groups: [{ id, name, qty, out, faults: [text], ok }], canFit, done } or null.
+  function jobView(data, state, job) {
+    var def = ((data.drive || {}).repairs || {})[job];
+    if (!def) return null;
+    var stage = (state.jobs || {})[job] || null;
+    var groups = jobGroups(data, job).map(function (g) {
+      var bolts = boltsFor(state, 'x1', g, stage !== 'fit'), faults = stage === 'fit' ? evaluateGroup(g, bolts).map(faultText) : [];
+      var out = bolts.filter(function (b) { return b.s === 'out'; }).length;
+      return { id: g.id, name: g.name, qty: g.qty, out: out, faults: faults, ok: stage === 'fit' && !faults.length && bolts.every(function (b) { return b.s === 'in'; }) };
+    });
+    return { id: job, name: def.name, part: def.part, stage: stage, groups: groups, canFit: stage === 'strip' && groups.every(function (g) { return g.out === g.qty; }),
+      done: stage === 'fit' && groups.every(function (g) { return g.ok; }) };
+  }
+  function jobSet(data, state, job, stage, fresh) {
+    var jobs = Object.assign({}, state.jobs), bolts = JSON.parse(JSON.stringify(state.bolts || {}));
+    if (stage) jobs[job] = stage; else delete jobs[job];
+    bolts.x1 = bolts.x1 || {};
+    jobGroups(data, job).forEach(function (g) { if (fresh) bolts.x1[g.id] = newBolts(g, false); else delete bolts.x1[g.id]; });
+    return { jobs: jobs, bolts: bolts };
+  }
+  // Start a job: the damaged part is on the Jeep with its fasteners as found.
+  function jobOpen(data, state, job) {
+    if (!jobView(data, state, job) || !jobDamage(data, state, job).length) return null;
+    return jobSet(data, state, job, 'strip', false);
+  }
+  // Every fastener is out: the new part goes on with new hardware. Returns { jobs, bolts, cost, minutes } or null.
+  function jobFit(data, state, job) {
+    var v = jobView(data, state, job);
+    if (!v || !v.canFit) return null;
+    return Object.assign(jobSet(data, state, job, 'fit', true), { cost: v.part, minutes: 10, name: v.name });
+  }
+  // Close every job whose work is finished. Returns { jobs, bolts, damage, names } or null.
+  function jobsFinish(data, state) {
+    var s = { jobs: state.jobs || {}, bolts: state.bolts || {}, damage: Object.assign({}, state.damage) }, names = [];
+    Object.keys(state.jobs || {}).forEach(function (job) {
+      var v = jobView(data, { jobs: s.jobs, bolts: s.bolts, damage: s.damage }, job);
+      if (!v || !v.done) return;
+      jobDamage(data, s, job).forEach(function (id) { delete s.damage[id]; });
+      var next = jobSet(data, s, job, null, false);
+      s.jobs = next.jobs; s.bolts = next.bolts; names.push(v.name);
+    });
+    return names.length ? { jobs: s.jobs, bolts: s.bolts, damage: s.damage, names: names } : null;
+  }
+
   // A drive that got the swap up to temperature is a heat cycle. The first one relaxes the joints in data.drive.settle; any
   // that were not gone over afterwards get worse with each cycle. Returns { bolts, heat, settled: how many fasteners relaxed just now }.
   function heatCycle(data, state) {
@@ -1086,6 +1138,6 @@
     applyTorque: applyTorque, groupComplete: groupComplete, checkResult: checkResult, stepStatus: stepStatus,
     yardStock: yardStock, yardView: yardView, yardAct: yardAct, yardFault: yardFault, YARDS: YARDS, YARD_CHECKS: YARD_CHECKS,
     parseTorque: parseTorque, lookupItems: lookupItems, applyFindings: applyFindings,
-    driveCtx: driveCtx, driveCheck: driveCheck, cfgOf: cfgOf, damagePart: damagePart, damageList: damageList, repairDamage: repairDamage, heatCycle: heatCycle, evaluateWear: evaluateWear, buildBom: buildBom, projectIssues: projectIssues, dataAudit: dataAudit
+    driveCtx: driveCtx, driveCheck: driveCheck, cfgOf: cfgOf, damagePart: damagePart, damageList: damageList, repairDamage: repairDamage, jobView: jobView, jobOpen: jobOpen, jobFit: jobFit, jobsFinish: jobsFinish, heatCycle: heatCycle, evaluateWear: evaluateWear, buildBom: buildBom, projectIssues: projectIssues, dataAudit: dataAudit
   };
 });

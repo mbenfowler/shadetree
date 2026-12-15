@@ -21,6 +21,19 @@
   function tube(from, to, r, c) { return { t: 'tube', from: from, to: to, r: r, c: c }; }
   function wheel(x, z) { return [cyl([x, 15.5, z], 15.5, 10.5, 'z', C.tire), cyl([x, 15.5, z + (z > 0 ? 1 : -1) * 5.4], 8, 0.6, 'z', C.rim)]; }
 
+  C.bent = '#8a3b2e';
+  function fix(job, stage, name, about, shapes, bolts) {
+    var when = {}; when['job.' + job] = stage;
+    return { id: 'r-' + job + (stage === 'strip' ? '-old' : ''), name: name, system: 'Road repair', stock: true, when: when, pull: [0, -6, 0], about: about, shapes: shapes,
+      bolts: bolts.map(function (b) { return Object.assign({ step: 'x1', asFound: stage === 'strip' }, b); }) };
+  }
+  var TIE = [{ group: 'tienuts', place: [row([43, 14, -24], [0, 0, 48], [0, 1, 0], 2)] }, { group: 'tieclamp', place: [row([43, 13.9, -15], [0, 0, 3], [0, 1, 0], 2)] }];
+  var LUGS = [{ group: 'lugs', tight: true, place: [{ c: [46.5, 15.5, -35.5], r: 2.3, n: [0, 0, -1], count: 5 }] }];
+  var RADFIX = [{ group: 'radfix', place: [row([65.4, 47, -10], [0, 0, 4], [0, 1, 0], 6)] }];
+  var PIPE = [{ group: 'pipeclamp', place: [row([-39, 15.5, 11.2], [0, 0, 1.6], [0, -1, 0], 2)] }];
+  var TANK = [{ group: 'tankskid', place: [row([-62, 17, -11], [0, 0, 22], [0, -1, 0], 2), row([-52, 17, -11], [0, 0, 22], [0, -1, 0], 2)] }, { group: 'tankstrap', place: [row([-57, 17, -6], [0, 0, 12], [0, -1, 0], 2)] }];
+  var BUMP = [{ group: 'bumper', tight: true, place: [row([77.4, 23, -15], [0, 0, 4], [1, 0, 0], 2), row([77.4, 23, 11], [0, 0, 4], [1, 0, 0], 2)] }];
+
   // Drivetrain positions depend on the transmission, so build them from the lengths.
   // Engine rear face sits at x = 27. Everything behind it is measured back from there.
   function row(o, d, n, count) { return { o: o, d: d, n: n, count: count }; }
@@ -81,6 +94,19 @@
     { id: 'faxle', name: 'Front axle', system: 'Driveline', stock: true, pull: [0, 0, 0], rules: ['oil-pan'],
       about: 'The differential sits on the driver side, right under the front of the engine. The oil pan has to clear it when the suspension is fully compressed.',
       shapes: [cyl([46.5, 15.5, 0], 1.6, 50, 'z', C.iron), cyl([46.5, 15.5, -8], 5.5, 7, 'z', C.iron), cyl([41.5, 16, -8], 2, 6, 'x', C.iron)] },
+    // Road repairs: the damaged part is there while its job is being stripped, the new one once it has been fitted.
+    fix('tierod', 'strip', 'Bent tie rod', 'It ties the two front wheels together. Bent, they point different ways.', [tube([43, 13, -24], [41.6, 11.4, 2], 0.7, C.bent), tube([41.6, 11.4, 2], [43, 13, 24], 0.7, C.bent)], TIE),
+    fix('tierod', 'fit', 'New tie rod', 'Set the toe, then the clamps, then the end nuts and new cotter pins.', [tube([43, 13, -24], [43, 13, 24], 0.7, C.alu)], TIE),
+    fix('wheel', 'strip', 'Bent front wheel', 'The rim took the hit. It will never balance again.', [cyl([46.5, 15.5, -34.9], 8.4, 0.9, 'z', C.bent)], LUGS),
+    fix('wheel', 'fit', 'Replacement front wheel', 'Run every nut in by hand first, then the star pattern.', [cyl([46.5, 15.5, -34.9], 8.4, 0.9, 'z', C.alu)], LUGS),
+    fix('rad', 'strip', 'Holed radiator', 'Pushed back into the fan. The core is split.', [box([65.4, 38, 0], [0.9, 17, 23], C.bent)], RADFIX),
+    fix('rad', 'fit', 'New radiator', 'Six bolts into clips, in inch-pounds.', [box([65.4, 38, 0], [0.9, 17, 23], C.alu)], RADFIX),
+    fix('pipe', 'strip', 'Crushed tailpipe', 'Flattened shut. The engine cannot breathe out through it.', [tube([-38, 17, 12], [-58, 15, 13], 1.3, C.bent), tube([-58, 15, 13], [-70, 11.5, 16], 1.3, C.bent)], PIPE),
+    fix('pipe', 'fit', 'New tailpipe', 'Slip it over the muffler outlet and bring the clamp up evenly.', [tube([-38, 17, 12], [-72, 17, 13], 1.3, C.alu)], PIPE),
+    fix('tank', 'strip', 'Split fuel tank and skid plate', 'The skid plate is what holds the tank up. Support it before the last nut.', [box([-57, 17.4, 0], [11, 0.9, 26], C.bent, [0, 0, 5])], TANK),
+    fix('tank', 'fit', 'New fuel tank and skid plate', 'Strap nuts are barely more than snug.', [box([-57, 17.6, 0], [11, 0.9, 26], C.alu)], TANK),
+    fix('bumper', 'strip', 'Bent front bumper', 'Pushed in and hanging by one end.', [box([75.5, 23, 0], [2.5, 4.5, 60], C.bent, [0, 9, 0])], BUMP),
+    fix('bumper', 'fit', 'New front bumper', 'Four screws into the frame horns.', [box([76, 23, 0], [2.5, 4.5, 60], C.frame)], BUMP),
     { id: 'raxle', name: 'Rear axle', system: 'Driveline', stock: true, pull: [0, 0, 0], rules: ['d35'],
       about: 'Takes all the torque in two-wheel drive. The stock light-duty axle is the first thing a V8 breaks.',
       shapes: [cyl([-46.5, 15.5, 0], 1.6, 50, 'z', C.iron), cyl([-46.5, 15.5, 0], 5.5, 7, 'z', C.iron), cyl([-41, 16, 0], 2, 6, 'x', C.iron)] },

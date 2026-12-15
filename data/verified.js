@@ -26,7 +26,15 @@
     {"kind":"gap","step":"c4","text":"The parts list shows five 1/4-20 clip nuts for the radiator where the manual says six bolts, and the game calls them M6. Count and measure on the Jeep. The stock thermostat is 195 F.","source":"1997-1999 TJ parts list, Fig. 007-110; 1998 TJ service manual, p. 7-26","by":"","date":"2026-12-15"},
     {"kind":"gap","step":"c8","text":"The game has six gearbox-to-engine bolts. The parts list shows, for the 4.0L, two M12 x 1.75 x 50 bolts, two M12 lock nuts and three M8 bolts at the clutch housing, and nine M10 x 1.25 bolts holding the housing to the gearbox. Not settled: count on the Jeep.","source":"1997-1999 TJ parts list, Fig. 006-210","by":"","date":"2026-12-15"},
     {"kind":"gap","step":"c6","text":"Confirmed: two nuts on two 3/8-16 studs at the manifold. Further back there are two rubber insulators and four 5/16-18 hanger screws that the game does not have.","source":"1997-1999 TJ parts list, Fig. 011-110","by":"","date":"2026-12-15"},
-    {"kind":"gap","step":"e3","text":"Changing the input gear is still one tick. Real figures for when it becomes a job: front bearing retainer bolts 16 lb-ft, case half bolts 20 to 25 lb-ft, rear retainer and extension housing bolts 26 to 34 lb-ft, front yoke nut 90 to 130 lb-ft, range lever nut 20 to 25 lb-ft.","source":"1998 TJ service manual, p. 21-177, 21-183, 21-192","by":"","date":"2026-12-15"}
+    {"kind":"gap","step":"e3","text":"Changing the input gear is still one tick. Real figures for when it becomes a job: front bearing retainer bolts 16 lb-ft, case half bolts 20 to 25 lb-ft, rear retainer and extension housing bolts 26 to 34 lb-ft, front yoke nut 90 to 130 lb-ft, range lever nut 20 to 25 lb-ft.","source":"1998 TJ service manual, p. 21-177, 21-183, 21-192","by":"","date":"2026-12-15"},
+    {"kind":"fastener","key":"x1/lugs","torque":"100 lb-ft","size":"1/2-20","source":"1998 TJ service manual, p. 22-10 (115 to 156 N·m, 85 to 115 lb-ft); 100 is the middle of the range","by":"","date":"2026-12-15"},
+    {"kind":"fastener","key":"x1/tienuts","torque":"35 lb-ft","source":"1998 TJ service manual, p. 19-33 (tie rod ball stud nut, 47 N·m)","by":"","date":"2026-12-15"},
+    {"kind":"fastener","key":"x1/tieclamp","torque":"20 lb-ft","source":"1998 TJ service manual, p. 19-33 (tie rod clamp, 27 N·m)","by":"","date":"2026-12-15"},
+    {"kind":"fastener","key":"x1/radfix","torque":"72 in-lb","source":"1998 TJ service manual, p. 7-26 (six mounting bolts, 8 N·m)","by":"","date":"2026-12-15"},
+    {"kind":"fastener","key":"x1/pipeclamp","torque":"35 lb-ft","source":"1998 TJ service manual, p. 11-9 (clamp nut, 48 N·m)","by":"","date":"2026-12-15"},
+    {"kind":"fastener","key":"x1/tankskid","torque":"138 in-lb","source":"1998 TJ service manual, p. 13-6 (skid plate to crossmember nuts, 16 N·m); the number of nuts is not stated","by":"","date":"2026-12-15"},
+    {"kind":"fastener","key":"x1/tankstrap","torque":"40 in-lb","source":"1998 TJ service manual, p. 13-6 (fuel tank strap nuts, 5 N·m)","by":"","date":"2026-12-15"},
+    {"kind":"fastener","key":"x1/bumper","torque":"77 lb-ft","source":"1998 TJ service manual, p. 13-13 (front bumper screw, 104 N·m); the number of screws is not stated","by":"","date":"2026-12-15"}
   ];
   // END FINDINGS
   root.SwapData = root.SwapData || {};

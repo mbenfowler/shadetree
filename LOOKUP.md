@@ -8,7 +8,7 @@ Every figure in the game was drafted from general knowledge. This is the list of
 
 Facts such as a torque figure or a thread size are free to record. Do not copy a manual's wording or drawings.
 
-45 of 50 figures still need checking.
+45 of 58 figures still need checking.
 
 ## Donor truck manual
 

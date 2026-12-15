@@ -953,4 +953,33 @@ test('playing together: a room code, everyone connected to everyone, messages wi
   assert(first.state().status === 'open' && second.state().status === 'open' && first.state().code !== second.state().code);
 });
 
+test('road repairs: a job strips the old part, fits the new one, and closes only when every fastener is right', () => {
+  const d = data;
+  const x1 = d.steps.find((s) => s.id === 'x1');
+  assert(!E.activeSteps(E.buildContext(data.defaultProfile, d), d.steps).some((s) => s.id === 'x1'), 'the repair step is not part of the plan');
+  Object.keys(d.drive.repairs).forEach((j) => d.drive.repairs[j].groups.forEach((g) => {
+    const f = x1.fasteners.find((q) => q.id === g);
+    assert(f && f.torque && f.socket, 'repair group ' + g + ' has a figure and a socket');
+    assert(d.modelParts.filter((p) => (p.bolts || []).some((b) => b.step === 'x1' && b.group === g)).length === 2, g + ' is on the old part and the new one');
+  }));
+  Object.keys(d.drive.damage).forEach((id) => { const j = d.drive.damage[id].job; assert(!j || d.drive.repairs[j], id + ' names a real job'); });
+  let state = { damage: { tierodL: { level: 1 }, tierodR: { level: 1 }, wheelF: { level: 1 } }, bolts: {}, jobs: {} };
+  assert(E.jobOpen(d, state, 'rad') === null, 'no job without the damage');
+  Object.assign(state, E.jobOpen(d, state, 'tierod'));
+  assert.strictEqual(E.jobView(d, state, 'tierod').stage, 'strip');
+  assert(E.jobFit(d, state, 'tierod') === null, 'the new part cannot go on over the old one');
+  const turn = (gid, tool) => { const g = x1.fasteners.find((q) => q.id === gid); for (let i = 0; i < g.qty; i++) { const r = E.actOnBolt(g, E.boltsFor(state, 'x1', g, state.jobs.tierod === 'strip'), i, Object.assign({ socket: g.socket }, tool)); assert(r.ok, gid + ': ' + r.text); state.bolts.x1 = state.bolts.x1 || {}; state.bolts.x1[gid] = r.bolts; } };
+  ['tienuts', 'tieclamp'].forEach((g) => turn(g, { type: 'ratchet' }));
+  const fit = E.jobFit(d, state, 'tierod');
+  assert(fit && fit.cost === d.drive.repairs.tierod.part);
+  Object.assign(state, { jobs: fit.jobs, bolts: fit.bolts });
+  ['tienuts', 'tieclamp'].forEach((g) => { turn(g, { type: 'hand' }); turn(g, { type: 'ratchet' }); });
+  assert(E.jobsFinish(d, state) === null, 'run in but not torqued is not finished');
+  turn('tienuts', { type: 'torque', setting: 35, unit: 'lb-ft' }); turn('tieclamp', { type: 'torque', setting: 20, unit: 'lb-ft' });
+  const fin = E.jobsFinish(d, state);
+  assert(fin && fin.names[0] === 'tie rod');
+  assert.deepStrictEqual(Object.keys(fin.damage), ['wheelF'], 'both bent tie rods are gone, the wheel is not');
+  assert(!fin.jobs.tierod && !fin.bolts.x1.tienuts);
+});
+
 console.log('\n' + passed + ' tests passed');

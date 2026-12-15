@@ -27,6 +27,7 @@
     s.mock = Object.assign({}, f.mock, s.mock);
     s.drive = Object.assign({}, f.drive, s.drive);
     if (!s.damage || typeof s.damage !== 'object') s.damage = {};
+    if (!s.jobs || typeof s.jobs !== 'object') s.jobs = {};
     if (!Array.isArray(s.symptoms)) s.symptoms = [];
     s.heat = Object.assign({}, f.heat, s.heat); s.diagnosed = Number(s.diagnosed) || 0;
     s.clock = Number(s.clock) || 0; s.spent = Number(s.spent) || 0; s.repairs = Number(s.repairs) || 0;
@@ -65,7 +66,7 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  function ctx() { return E.buildContext(state.profile, D); }
+  function ctx() { var c = E.buildContext(state.profile, D); c.job = state.jobs || {}; return c; }       // job: road repairs in hand, which put their parts on the model
   function badge(cls, text) { return '<span class="badge ' + esc(cls) + '">' + esc(text || cls) + '</span>'; }
   function num(n) { return n == null ? '-' : Number(n).toLocaleString(); }
 
@@ -517,7 +518,7 @@
 
   // One action with a chosen tool on one bolt of the 3D engine. Mistakes are allowed unless the mentor is set to stop them.
   function doAct(sid, gid, bolt, tool) {
-    var step = E.activeSteps(ctx(), D.steps).filter(function (s) { return s.id === sid; })[0];
+    var step = E.activeSteps(ctx(), D.steps, true).filter(function (s) { return s.id === sid; })[0];
     var g = step && step.fasteners.filter(function (f) { return f.id === gid; })[0];
     if (!g) return { ok: false, kind: 'bad', text: 'That fastener is not part of this build.' };
     var where = E.boltHost(D, sid, gid, ctx()), spec = where ? where.spec : {};
@@ -529,9 +530,14 @@
     if (where && r.bolts[bolt].s === 'in') delete state.phys.fresh[where.part.id];   // the joint has been clamped: its gasket is committed
     ui.errors[sid + '/' + gid] = null;
     state.tested = false;
+    if (sid === 'x1') {                                         // a road repair: the job closes itself when the last fastener is right
+      var fin = E.jobsFinish(D, state);
+      if (fin) { state.jobs = fin.jobs; state.bolts = fin.bolts; state.damage = fin.damage; clearJobParts(); r.jobDone = 'Repaired: ' + fin.names.join(' and ') + '. Done by the book.'; }
+    }
     save();
     return r;
   }
+  function clearJobParts() { ['off', 'wasOff', 'fresh'].forEach(function (k) { Object.keys(state.phys[k] || {}).forEach(function (id) { if (/^r-/.test(id)) delete state.phys[k][id]; }); }); }
 
   var viewApi = {
     act: doAct,
@@ -592,12 +598,22 @@
       save();
       return { settled: settled };
     },
+    // A road repair done by hand. what: open (start on the damage) | fit (old part off, new part on: pays for the part).
+    job: function (what, job) {
+      var r = what === 'open' ? E.jobOpen(D, state, job) : E.jobFit(D, state, job);
+      if (!r) return null;
+      state.jobs = r.jobs; state.bolts = r.bolts; state.spent += r.cost || 0; state.clock += r.minutes || 0;
+      clearJobParts(); save();
+      return r;
+    },
     // Repair one piece of damage from a drive. Returns the bill, and which fasteners now have to go back in.
     repairDamage: function (id) {
       var r = E.repairDamage(ctx(), D, state, id);
       if (!r) return null;
       state.clock += r.minutes; state.spent += r.cost; state.bolts = r.bolts;
       delete state.damage[id];
+      var jb = (D.drive.damage[id] || {}).job;
+      if (jb && state.jobs[jb] && !Object.keys(state.damage).some(function (x) { return (D.drive.damage[x] || {}).job === jb; })) { delete state.jobs[jb]; if (state.bolts.x1) (D.drive.repairs[jb].groups || []).forEach(function (g) { delete state.bolts.x1[g]; }); }
       save();
       return r;
     },
