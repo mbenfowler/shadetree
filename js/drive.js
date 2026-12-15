@@ -280,7 +280,7 @@ window.ShadetreeDrive = (function () {
     P.fenderL = box(body, 0.34, 0.07, 1.25, 0.83, 0.95, 1.1, dark); P.fenderR = box(body, 0.34, 0.07, 1.25, -0.83, 0.95, 1.1, primer);   // +x is the driver's side
     P.grille = new THREE.Group(); P.grille.position.set(0, 0.92, 1.63); body.add(P.grille);
     box(P.grille, 1.3, 0.56, 0.08, 0, 0, 0, paint);
-    for (i = -3; i <= 3; i++) box(P.grille, 0.07, 0.36, 0.03, i * 0.11, 0.03, 0.05, dark);
+    for (i = 0; i < 4; i++) box(P.grille, 0.62, 0.045, 0.03, 0, -0.14 + i * 0.1, 0.05, dark);   // a plain bar grille
     P.lightL = cyl(P.grille, 0.1, 0.05, 0.5, 0.08, 0.05, new THREE.MeshBasicMaterial({ color: 0xf5ecc8 })); P.lightL.rotation.x = Math.PI / 2;
     P.lightR = cyl(P.grille, 0.1, 0.05, -0.5, 0.08, 0.05, new THREE.MeshBasicMaterial({ color: 0xf5ecc8 })); P.lightR.rotation.x = Math.PI / 2;
     P.bumperF = box(body, 1.66, 0.14, 0.12, 0, 0.55, 1.83, dark); P.bumperR = box(body, 1.66, 0.14, 0.12, 0, 0.55, -1.83, dark);

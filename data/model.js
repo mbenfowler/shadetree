@@ -107,13 +107,28 @@
     // ---------- body ----------
     { id: 'tub', name: 'Body tub', system: 'Body', stock: true, body: true, pull: [0, 40, 0],
       about: 'Shown see-through so the drivetrain is visible. The transmission lives under the floor tunnel.',
-      shapes: [box([-20, 40, 0], [84, 24, 60], C.body), box([21, 62, 0], [1.5, 20, 56], C.body)] },
+      shapes: [box([-20, 29, 0], [84, 2, 60], C.body), box([-10, 33, 0], [62, 7, 13], C.body),                 // floor and the tunnel over the gearbox
+        box([-42, 40, 29.4], [40, 22, 1.4], C.body), box([-42, 40, -29.4], [40, 22, 1.4], C.body),               // rear quarters
+        box([0, 34, 29.4], [44, 10, 1.4], C.body), box([0, 34, -29.4], [44, 10, 1.4], C.body),                   // door sills: no doors on this one
+        box([-62, 40, 0], [1.4, 22, 60], C.body), box([21.5, 40, 0], [1.4, 24, 60], C.body), box([18, 52.5, 0], [9, 2, 60], C.body),   // tailgate, firewall, cowl
+        box([15.5, 64, 28.6], [1.6, 23, 1.6], C.frame, [0, 0, 12]), box([15.5, 64, -28.6], [1.6, 23, 1.6], C.frame, [0, 0, 12]), box([13.2, 75, 0], [1.6, 1.6, 58.8], C.frame),   // windshield frame
+        box([-24, 64, 28.6], [1.8, 26, 1.8], C.frame), box([-24, 64, -28.6], [1.8, 26, 1.8], C.frame), box([-24, 77, 0], [1.8, 1.8, 59], C.frame),               // roll bar
+        box([-42, 66.5, 28.6], [40, 1.8, 1.8], C.frame, [0, 0, 32]), box([-42, 66.5, -28.6], [40, 1.8, 1.8], C.frame, [0, 0, 32]),
+        box([16, 47, 0], [4, 8, 57], '#2b2d31'), cyl([9, 51, -13], 7, 1, 'x', '#1c1c1e'), tube([9, 51, -13], [16, 47, -13], 0.8, '#1c1c1e'),                      // dash and wheel
+        box([-8, 34, 13], [18, 5, 18], '#3a3027'), box([-17.5, 45, 13], [4, 20, 18], '#3a3027', [0, 0, 8]),                                                        // seats
+        box([-8, 34, -13], [18, 5, 18], '#3a3027'), box([-17.5, 45, -13], [4, 20, 18], '#3a3027', [0, 0, 8]),
+        box([-44, 34, 0], [15, 5, 40], '#3a3027'), box([-52, 44, 0], [4, 18, 40], '#3a3027', [0, 0, 8]),
+        box([-66.5, 23, 0], [4, 5, 66], C.frame), cyl([-67.5, 42, 0], 14.5, 9, 'x', C.tire), cyl([-72.2, 42, 0], 7.5, 0.6, 'x', C.rim)] },                         // rear bumper and the spare
     { id: 'hood', name: 'Hood', system: 'Body', stock: true, body: true, pull: [0, 30, 0], steps: ['d1'], rules: ['hood'],
       about: 'The truck intake manifold is tall. Check the hood closes at mock-up, before the mounts are welded.',
       shapes: [box([44, 51, 0], [44, 1.5, 48], C.body)] },
     { id: 'front', name: 'Grille panel and fenders', system: 'Body', stock: true, body: true, pull: [30, 0, 0],
       about: 'Front sheet metal. The radiator sits just behind the grille panel.',
-      shapes: [box([67, 40, 0], [2, 22, 48], C.body), box([46, 41, 28.5], [40, 2, 9], C.body), box([46, 41, -28.5], [40, 2, 9], C.body)] },
+      shapes: [box([67, 40, 0], [2, 22, 48], C.body), box([46, 41, 28.5], [40, 2, 9], C.body), box([46, 41, -28.5], [40, 2, 9], C.body),
+        box([65.5, 35.5, 28.5], [3, 10, 9], C.body), box([65.5, 35.5, -28.5], [3, 10, 9], C.body), box([27, 36, 28.5], [3, 9, 9], C.body), box([27, 36, -28.5], [3, 9, 9], C.body),   // fender ends
+        box([68.2, 34, 0], [0.5, 1.6, 24], '#1d1f22'), box([68.2, 37.5, 0], [0.5, 1.6, 24], '#1d1f22'), box([68.2, 41, 0], [0.5, 1.6, 24], '#1d1f22'), box([68.2, 44.5, 0], [0.5, 1.6, 24], '#1d1f22'),   // plain bar grille
+        cyl([68.4, 42, 18], 4, 1, 'x', '#f5ecc8'), cyl([68.4, 42, -18], 4, 1, 'x', '#f5ecc8'), box([68.3, 34.5, 18], [0.6, 2, 4], '#d98a2b'), box([68.3, 34.5, -18], [0.6, 2, 4], '#d98a2b'),
+        box([72, 23, 0], [4, 5, 66], C.frame), tube([68, 23, 14], [70, 23, 14], 1.4, C.frame), tube([68, 23, -14], [70, 23, -14], 1.4, C.frame)] },                  // front bumper
 
     // ---------- stock parts that come out ----------
     { id: 's-engine', name: 'Original 4.0L (242 cu in) inline six', system: 'Engine', stock: true, removedBy: 'c9', pull: [25, 45, 0], steps: ['c3', 'c4', 'c5', 'c9'],

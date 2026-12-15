@@ -213,8 +213,124 @@ window.ShadetreeView = (function () {
     var strip = box(0.4, 1.8, 6.6, bx + 6.6, 41.6, rz + 4.2, dial);
     [2.4, 6].forEach(function (o) { cyl(0.9, 0.8, bx + 6.9, 38, rz + o, 0xd8d4c6, 12).rotation.z = Math.PI / 2; });
     var aerial = cyl(0.14, 20, bx + 1, 52, rz + 9.5, 0xc8ccd2, 6); aerial.rotation.x = 0.35;
+    // the tools, laid out on the bench: click one to pick it up
+    var tools = [], ty = 35.3;
+    function tool(id, z, parts) { parts.forEach(function (m) { m.position.x += bx + 2; m.position.y += ty; m.position.z += z; m.userData = { tool: id }; tools.push(m); }); }
+    function rel(m, x, y, z) { m.position.set(x, y, z); return m; }
+    tool('hand', -34, [rel(box(6, 1.2, 4, 0, 0, 0, 0xc9a66b), 0, 0.6, 0), rel(box(6, 1.2, 4, 0, 0, 0, 0xb8955c), 1.5, 1.2, 3)]);
+    tool('ratchet', -24, [rel(box(10, 0.8, 1.1, 0, 0, 0, 0xd8dce2), 0, 0.5, 0), rel(cyl(1.3, 1.4, 0, 0, 0, 0xb9bec6, 12), 5.4, 0.7, 0)]);
+    tool('breaker', -15, [rel(box(19, 0.9, 1, 0, 0, 0, 0xb9bec6), 0, 0.5, 0), rel(cyl(1.1, 1.6, 0, 0, 0, 0x8a8f98, 12), 9.6, 0.8, 0)]);
+    tool('torque', -6, [rel(box(16, 1, 1.2, 0, 0, 0, 0xd8dce2), 1, 0.6, 0), rel(box(6, 1.5, 1.7, 0, 0, 0, 0xc0392b), -9, 0.75, 0), rel(cyl(1.2, 1.5, 0, 0, 0, 0xb9bec6, 12), 9.6, 0.8, 0)]);
+    tool('oil', 3, [rel(cyl(1.5, 6.5, 0, 0, 0, 0x2f5fa8, 12), 0, 3.25, 0), rel(cyl(0.6, 1.4, 0, 0, 0, 0xb3261e, 8), 0, 7.2, 0)]);
+    tool('heat', 10, [rel(cyl(1.6, 8, 0, 0, 0, 0xc9b23a, 12), 0, 4, 0), rel(cyl(0.5, 4, 0, 0, 0, 0x8a8f98, 8), 0.8, 9.5, 0)]);
+    tool('locker', 17, [rel(cyl(1, 3.4, 0, 0, 0, 0xb3261e, 10), 0, 1.7, 0), rel(cyl(0.4, 1.2, 0, 0, 0, 0xe6e9ee, 8), 0, 4, 0)]);
+    tool('tag', 24, [rel(cyl(1.9, 1.2, 0, 0, 0, 0xe6e9ee, 14), 0, 0.6, 0)]);
     scene.add(g);
-    return { meshes: [body, strip], dial: dial };
+    return { meshes: [body, strip], dial: dial, tools: tools };
+  }
+
+  // ---------- on foot: walk the shop, crouch, get under it on the creeper ----------
+  var EYE = { stand: 64, crouch: 34, creeper: 10 }, PACE = { stand: 72, crouch: 38, creeper: 32 }, REACH = 62;
+  var NOTE_FOOT = 'W A S D to walk, drag to look. C crouches, X gets you on the creeper. You can only work on what you can reach.';
+  var feet = { x: 118, z: 46, yaw: Math.PI / 2 + 0.4, pitch: -0.1, stance: 'stand', y: 64, placed: false, keys: {} };
+  function underCar(x, z) { return view.scene === 'vehicle' ? x > -74 && x < 78 && Math.abs(z) < 36 : Math.hypot(x - 37, z) < 24; }
+  function blocked(x, z) {
+    var m = 9, A = Math.abs(z);
+    if (x > ROOM.x1 + m) return x > ROOM.x1 + 230 || A > 190;                        // out on the apron
+    if (x > ROOM.x1 - m) return A > ROOM.door - m;                                    // the door
+    if (x < ROOM.x0 + 34 + m || A > ROOM.z - m) return true;                          // bench and walls
+    if (x > -72 - m && x < -55 + m && z < -ROOM.z + 22 + m) return true;              // cabinet
+    if (Math.hypot(x + 58, z - ROOM.z + 18) < 12 + m || Math.hypot(x - ROOM.x1 + 22, z - ROOM.z + 24) < 15 + m) return true;   // drum, tyres
+    return feet.stance !== 'creeper' && underCar(x, z);
+  }
+  function setStance(s) {
+    if (s !== 'creeper' && feet.stance === 'creeper' && underCar(feet.x, feet.z)) { toast('No room to get up under here. Roll out first.', 'bad'); showToast(); return; }
+    feet.stance = s; feet.placed = false;
+    if (s === 'creeper') feet.pitch = Math.max(feet.pitch, 0.9);
+    else if (feet.pitch > 0.6) feet.pitch = 0;
+  }
+  function setWalk(on) {
+    view.walk = !!on;
+    S.controls.enabled = !on;
+    S.camera.fov = on ? 64 : 40; S.camera.near = on ? 0.3 : 0.5; S.camera.updateProjectionMatrix();
+    feet.keys = {}; feet.placed = false;
+    if (!on) { S.camera.rotation.order = 'XYZ'; applyCamera(); }
+  }
+  function footKey(e) {
+    if (!host || !S || !view.walk || view.driving || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;
+    var k = e.key.length === 1 ? e.key.toLowerCase() : e.key, down = e.type === 'keydown';
+    if (k === 'w' || k === 'a' || k === 's' || k === 'd') { feet.keys[k] = down; e.preventDefault(); }
+    else if (down && !e.repeat && k === 'c') setStance(feet.stance === 'crouch' ? 'stand' : 'crouch');
+    else if (down && !e.repeat && k === 'x') setStance(feet.stance === 'creeper' ? 'stand' : 'creeper');
+  }
+  function walkStep(dt) {
+    var k = feet.keys, f = (k.w ? 1 : 0) - (k.s ? 1 : 0), s = (k.d ? 1 : 0) - (k.a ? 1 : 0);
+    if (f || s) {
+      var sp = PACE[feet.stance] * dt / Math.hypot(f, s), sin = Math.sin(feet.yaw), cos = Math.cos(feet.yaw);
+      var dx = (-sin * f + cos * s) * sp, dz = (-cos * f - sin * s) * sp, stuck = blocked(feet.x, feet.z);
+      if (stuck || !blocked(feet.x + dx, feet.z)) feet.x += dx;
+      if (stuck || !blocked(feet.x, feet.z + dz)) feet.z += dz;
+      feet.placed = false;
+    }
+    if (!feet.placed) feet.y += (EYE[feet.stance] - feet.y) * Math.min(1, dt * 8);
+    S.camera.position.set(feet.x, feet.y, feet.z);
+    S.camera.rotation.set(feet.pitch, feet.yaw, 0, 'YXZ');
+  }
+  // Go to a job on foot: you end up leaning in where the overview camera would have been.
+  function standAt(eye, look) {
+    var d = look.clone().sub(eye);
+    feet.x = eye.x; feet.z = eye.z; feet.y = Math.max(6, Math.min(70, eye.y)); feet.placed = true;
+    feet.yaw = Math.atan2(-d.x, -d.z); feet.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+    feet.stance = feet.y < 20 ? 'creeper' : feet.y < 48 ? 'crouch' : 'stand';
+  }
+
+  // ---------- Walt: he walks round to whatever he is talking about, and points ----------
+  var RING = { vehicle: [-90, 94, -54, 54], bench: [4, 72, -38, 38] }, WALT_HOME = { vehicle: [-90, -30], bench: [4, -26] };
+  function ringLen(r) { return 2 * (r[1] - r[0] + r[3] - r[2]); }
+  function ringAt(r, s) {
+    var w = r[1] - r[0], d = r[3] - r[2], P = 2 * (w + d);
+    s = ((s % P) + P) % P;
+    if (s < w) return [r[0] + s, r[2]];
+    if (s < w + d) return [r[1], r[2] + s - w];
+    if (s < 2 * w + d) return [r[1] - (s - w - d), r[3]];
+    return [r[0], r[3] - (s - 2 * w - d)];
+  }
+  function ringNear(r, x, z) {
+    var P = ringLen(r), best = 0, far = Infinity;
+    for (var i = 0; i < 160; i++) { var p = ringAt(r, i * P / 160), dd = (p[0] - x) * (p[0] - x) + (p[1] - z) * (p[1] - z); if (dd < far) { far = dd; best = i * P / 160; } }
+    return best;
+  }
+  function buildWalt(scene) {
+    var g = new THREE.Group(), skin = 0xd9a47a, cover = 0x45566b;
+    function bit(w, h, d, x, y, z, c, to) { var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: c })); m.position.set(x, y, z); (to || g).add(m); return m; }
+    function limb(x, y) { var l = new THREE.Group(); l.position.set(x, y, 0); g.add(l); return l; }
+    var legL = limb(4.6, 32), legR = limb(-4.6, 32), armL = limb(11.6, 54), armR = limb(-11.6, 54);
+    [legL, legR].forEach(function (l) { bit(7, 30, 7.5, 0, -15, 0, cover, l); bit(7.4, 4, 11, 0, -30, 1.6, 0x2a2420, l); });
+    [armL, armR].forEach(function (a) { bit(5, 22, 5.6, 0, -11, 0, 0x8a4a3a, a); bit(4.6, 5, 5, 0, -24.5, 0, skin, a); });
+    bit(18, 24, 10.5, 0, 44, 0, cover); bit(15, 11, 3.5, 0, 39, 6, cover); bit(18.4, 6, 10.9, 0, 54.5, 0, 0x8a4a3a);
+    bit(11, 11, 10.5, 0, 62.5, 0, skin); bit(12, 3.6, 11.6, 0, 69.3, 0, 0xb3261e); bit(11, 1, 5.5, 0, 67.9, 7.6, 0x8a1c16);
+    bit(10.4, 6, 3, 0, 58.6, 4.8, 0xdcdcdc); bit(1.4, 1.4, 0.6, 2.6, 64, 5.3, 0x1c1c1e); bit(1.4, 1.4, 0.6, -2.6, 64, 5.3, 0x1c1c1e);
+    scene.add(g);
+    return { g: g, legL: legL, legR: legR, armL: armL, armR: armR, s: 0, scene: null, point: null, phase: 0 };
+  }
+  function waltStep(dt) {
+    var w = S.walt, r = RING[view.scene], P = ringLen(r), home = WALT_HOME[view.scene];
+    if (w.scene !== view.scene) { w.scene = view.scene; w.s = ringNear(r, home[0], home[1]); }
+    var talking = !!(view.say && w.point), goal = talking ? ringNear(r, w.point.x, w.point.z) : ringNear(r, home[0], home[1]);
+    var diff = ((goal - w.s) % P + P) % P;
+    if (diff > P / 2) diff -= P;
+    var moving = Math.abs(diff) > 0.6, a = ringAt(r, w.s);
+    if (moving) w.s += (diff < 0 ? -1 : 1) * Math.min(Math.abs(diff), 62 * dt);
+    var p = ringAt(r, w.s), look = talking ? w.point : S.camera.position;
+    var face = moving && (p[0] !== a[0] || p[1] !== a[1]) ? Math.atan2(p[0] - a[0], p[1] - a[1]) : Math.atan2(look.x - p[0], look.z - p[1]);
+    var turn = ((face - w.g.rotation.y + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+    w.g.position.set(p[0], 0, p[1]);
+    w.g.rotation.y += turn * Math.min(1, dt * 9);
+    w.phase += dt * 9;
+    var swing = moving ? Math.sin(w.phase) * 0.55 : 0, k = Math.min(1, dt * 7);
+    w.legL.rotation.x = swing; w.legR.rotation.x = -swing; w.armL.rotation.x = -swing * 0.7;
+    w.armR.rotation.x += ((talking && !moving ? -1.35 + Math.sin(w.phase * 0.5) * 0.06 : swing * 0.7) - w.armR.rotation.x) * k;
+    w.g.visible = !view.walk || Math.hypot(p[0] - feet.x, p[1] - feet.z) > 14;       // never fill the whole view with his overalls
   }
 
   function init() {
@@ -302,26 +418,37 @@ window.ShadetreeView = (function () {
 
     S = { renderer: renderer, scene: scene, camera: camera, controls: controls, groups: groups, pickable: pickable, bolts: bolts, links: links,
       ray: new THREE.Raycaster(), down: null, wrench: wrench, grip: grip, spec: spec, specCanvas: specCanvas, specText: '', specAt: null,
-      anims: [], off: {}, radio: shop, overRadio: false };
+      anims: [], off: {}, radio: shop, overRadio: false, benchTools: shop.tools, walt: buildWalt(scene), last: 0, hitDist: 0, hitPoint: null, lastPoint: null, look: null };
     applyCamera(); showRadio();
 
     var el = renderer.domElement;
-    el.addEventListener('pointerdown', function (e) { S.down = [e.clientX, e.clientY]; });
+    el.addEventListener('pointerdown', function (e) { S.down = [e.clientX, e.clientY]; S.look = [e.clientX, e.clientY]; });
+    el.addEventListener('pointermove', function (e) {
+      if (!view.walk || !(e.buttons & 1) || !S.look) return;
+      feet.yaw -= (e.clientX - S.look[0]) * 0.0042; feet.pitch = Math.max(-1.45, Math.min(1.45, feet.pitch - (e.clientY - S.look[1]) * 0.0042));
+      S.look = [e.clientX, e.clientY];
+    });
     el.addEventListener('pointerup', function (e) {
       if (!S.down) return;
       var moved = Math.abs(e.clientX - S.down[0]) + Math.abs(e.clientY - S.down[1]);
       S.down = null;
       if (moved > 6) return;
       var hit = pick(e);
+      if (view.walk && hit && S.hitDist > REACH) { toast('Too far away. Walk up to it.', 'bad'); showToast(); return; }
+      if (hit && hit.tool) { takeTool(hit.tool); return; }
       if (hit && hit.radio) { turnDial(); return; }
+      if (hit && S.hitPoint) S.lastPoint = { p: S.hitPoint, at: performance.now() };
       if (hit && hit.bolt) clickBolt(hit.bolt, hit.id);
       else if (hit && hit.link) clickLink(hit.link, hit.id);
       else { view.selected = hit ? hit.id : null; view.group = null; refresh(); }
     });
     el.addEventListener('pointermove', function (e) {
       if (e.buttons) return;
-      var hit = pick(e), over = !!(hit && hit.radio), tip = host && host.querySelector('.v3d-note');
-      if (over !== S.overRadio) { S.overRadio = over; el.style.cursor = over ? 'pointer' : 'grab'; if (tip) tip.textContent = over ? 'Radio: ' + radioText() + '. Click for the next station.' : NOTE; }
+      var hit = pick(e), over = hit && hit.radio ? 'radio' : hit && hit.tool ? hit.tool : false, tip = host && host.querySelector('.v3d-note');
+      if (over !== S.overRadio) {
+        S.overRadio = over; el.style.cursor = over ? 'pointer' : 'grab';
+        if (tip) tip.textContent = over === 'radio' ? 'Radio: ' + radioText() + '. Click for the next station.' : over ? toolName(over) + '. Click to pick it up.' : view.walk ? NOTE_FOOT : NOTE;
+      }
       if (over) return;
       var id = hit ? hit.id : null, bolt = hit ? hit.bolt || null : null, link = hit ? hit.link || null : null;
       if (id !== view.hover || bolt !== view.hoverBolt || link !== view.hoverLink) {
@@ -334,9 +461,11 @@ window.ShadetreeView = (function () {
     });
     window.addEventListener('resize', resize);
     window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', footKey); window.addEventListener('keyup', footKey);
   }
 
   function applyCamera() {
+    if (view.walk) return;
     var saved = view.cams[view.scene], conf = SCENES[view.scene];
     var p = saved ? saved.p : conf.cam, t = saved ? saved.t : conf.target;
     S.camera.position.set(p[0], p[1], p[2]);
@@ -358,8 +487,10 @@ window.ShadetreeView = (function () {
     var list = S.pickable.filter(function (m) {
       return m.visible && m.parent.visible && !(view.seeThrough && partById(m.userData.id).body);
     });
-    var hit = S.ray.intersectObjects(list, false)[0], rad = S.ray.intersectObjects(S.radio.meshes, false)[0];
-    if (rad && (!hit || rad.distance < hit.distance)) return { radio: true };
+    var hit = S.ray.intersectObjects(list, false)[0], extra = S.ray.intersectObjects(S.radio.meshes.concat(S.benchTools.filter(function (m) { return m.visible; })), false)[0];
+    var best = extra && (!hit || extra.distance < hit.distance) ? extra : hit;
+    S.hitDist = best ? best.distance : 0; S.hitPoint = best ? best.point.clone() : null;
+    if (best && best === extra) return extra.object.userData.tool ? { tool: extra.object.userData.tool } : { radio: true };
     return hit ? hit.object.userData : null;
   }
 
@@ -367,6 +498,9 @@ window.ShadetreeView = (function () {
   var RADIO = window.ShadetreeRadio || null;
   function radioText() { return RADIO ? RADIO.describe(RADIO.state().shop) : 'off'; }
   function showRadio() { if (S) S.radio.dial.color.setHex(RADIO && RADIO.state().shop ? 0xffc861 : 0x3a3323); }
+  function toolName(id) { var t = TOOLS.filter(function (x) { return x[0] === id; })[0]; return t ? t[1] : id; }
+  function showBench() { if (S) S.benchTools.forEach(function (m) { m.visible = m.userData.tool !== view.tool.type; }); }
+  function takeTool(id) { view.tool.type = id; toast('In your hand: ' + lower(toolName(id)) + '.', 'ok'); refresh(); }
   function turnDial() {
     if (!RADIO) return;
     RADIO.next();
@@ -381,6 +515,13 @@ window.ShadetreeView = (function () {
   function say(text) {
     if (!text || !api || (api.state().level || 'journeyman') === 'master') return;
     view.say = { text: text, until: performance.now() + 11000 };
+    if (S) {
+      // he goes to what was just touched, or to the part in question
+      var at = S.lastPoint && performance.now() - S.lastPoint.at < 1500 ? S.lastPoint.p : null;
+      if (!at && view.selected && S.groups[view.selected]) at = new THREE.Box3().setFromObject(S.groups[view.selected]).getCenter(new THREE.Vector3());
+      S.walt.point = at;
+    }
+    if (RADIO && RADIO.speak && !view.driving) RADIO.speak('walt', Math.min(4.5, 0.7 + text.length / 24));
   }
   function sayOnce(key, text) { if (view.seen[key]) return; view.seen[key] = true; say(text); }
   // First time you turn to a fastener group: what he would tell you before you start.
@@ -551,9 +692,8 @@ window.ShadetreeView = (function () {
     });
     var eye = c.clone().addScaledVector(n, Math.max(34, reach * 3.4));
     if (Math.abs(n.y) > 0.9) eye.x += 10; else eye.y += 7;
-    S.camera.position.copy(eye);
-    S.controls.target.copy(c);
-    S.controls.update();
+    if (view.walk) standAt(eye, c);
+    else { S.camera.position.copy(eye); S.controls.target.copy(c); S.controls.update(); }
     var snap = snapshot(), g = groupOf(snap, stepId, groupId);
     if (g) introduce(snap, stepId, g);
   }
@@ -702,7 +842,9 @@ window.ShadetreeView = (function () {
     }
     if (host && view.toast && now > view.toast.until) { view.toast = null; showToast(); }
     if (host && view.say && now > view.say.until) { view.say = null; showMentor(); }
-    S.controls.update();
+    var dt = Math.min(0.1, (now - (S.last || now)) / 1000); S.last = now;
+    if (view.walk) walkStep(dt); else S.controls.update();
+    waltStep(dt);
     if (!view.driving) S.renderer.render(S.scene, S.camera);   // the driving scene has the screen
     window.requestAnimationFrame(tick);
   }
@@ -930,7 +1072,7 @@ window.ShadetreeView = (function () {
   }
 
   function toolbarHtml(snap) {
-    var html = seg('scene', [['vehicle', SCENES.vehicle.label], ['bench', SCENES.bench.label]], view.scene) + seg('mode', MODES.filter(function (m) { return m[0] !== 'mock' || view.scene === 'vehicle'; }), view.mode);
+    var html = seg('walk', [['orbit', 'Overview'], ['foot', 'On foot']], view.walk ? 'foot' : 'orbit') + seg('scene', [['vehicle', SCENES.vehicle.label], ['bench', SCENES.bench.label]], view.scene) + seg('mode', MODES.filter(function (m) { return m[0] !== 'mock' || view.scene === 'vehicle'; }), view.mode);
     if (view.scene === 'vehicle') html += '<label><input type="checkbox" data-v="ghost"' + (view.seeThrough ? ' checked' : '') + '> See-through body</label>';
     html += '<label>Explode <input type="range" min="0" max="1" step="0.01" value="' + view.explode + '" data-v="explode"></label>' +
       '<button type="button" data-v="reset">Reset view</button>';
@@ -1160,7 +1302,7 @@ window.ShadetreeView = (function () {
   }
 
   function refresh() {
-    showRadio();
+    showRadio(); showBench();
     if (!host) return;
     var snap = snapshot();
     host.querySelector('.v3d-tools').innerHTML = toolbarHtml(snap);
@@ -1192,6 +1334,7 @@ window.ShadetreeView = (function () {
     else if (act === 'tack') tack(true);
     else if (act === 'untack') tack(false);
     else if (act === 'scene') setScene(id);
+    else if (act === 'walk') { setWalk(id === 'foot'); var tipEl = host.querySelector('.v3d-note'); if (tipEl) tipEl.textContent = view.walk ? NOTE_FOOT : NOTE; }
     else if (act === 'select') { view.selected = id; view.group = null; }
     else if (act === 'deselect') { view.selected = null; view.group = null; }
     else if (act === 'group') { var a = id.split('/'); focusGroup(a[0], a[1]); }
@@ -1240,7 +1383,7 @@ window.ShadetreeView = (function () {
     else if (act === 'driveback') view.predrive = null;
     else if (act === 'drivego') { startDrive(snap); return; }
     else if (act === 'closereport') view.report = null;
-    else if (act === 'reset') { view.pulled = {}; view.hidden = {}; view.explode = 0; delete view.cams[view.scene]; applyCamera(); }
+    else if (act === 'reset') { view.pulled = {}; view.hidden = {}; view.explode = 0; delete view.cams[view.scene]; applyCamera(); if (view.walk) { feet.x = 118; feet.z = 46; feet.yaw = Math.PI / 2 + 0.4; feet.pitch = -0.1; feet.stance = 'stand'; feet.placed = false; } }
     else if (act === 'goto') { view.predrive = null; api.gotoStep(id); return; }
     else if (act === 'done') { api.setDone(id, true); return; }
     refresh();
@@ -1288,7 +1431,7 @@ window.ShadetreeView = (function () {
     view.predrive = null; running = false; host = null;
   }
 
-  return { mount: mount, unmount: unmount, view: view, _scene: function () { return S; },
+  return { mount: mount, unmount: unmount, view: view, _scene: function () { return S; }, _feet: feet, _walk: function (on) { setWalk(on); refresh(); }, _step: function (dt) { walkStep(dt); waltStep(dt); },
     setScene: function (n) { setScene(n); refresh(); }, openGroup: focusGroup,
     hasBolts: function (s, g) { return !!hostOf(s, g); } };
 })();

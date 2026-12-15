@@ -448,7 +448,7 @@
   }
 
   // ---------- the set itself: one thing playing at a time, in the shop or in the dash ----------
-  var KEY = 'shadetree.radio', ac = null, master = null, cur = null, timer = null, power = true, signal = 0.2;   // signal: 0 to 1, how well the far-off station comes in
+  var speech = null, KEY = 'shadetree.radio', ac = null, master = null, cur = null, timer = null, power = true, signal = 0.2;   // signal: 0 to 1, how well the far-off station comes in
   var state = { place: 'shop', volume: 0.5, shop: null, car: null }, last = { shop: 'rock', car: 'rock' };   // last: what each set was on before it was switched off
   try { var saved = JSON.parse(root.localStorage.getItem(KEY)); if (saved && typeof saved.volume === 'number') { state.volume = saved.volume; state.shop = station(saved.shop) ? saved.shop : null; state.car = station(saved.car) ? saved.car : null; } } catch (err) { /* defaults */ }
   function save() { try { root.localStorage.setItem(KEY, JSON.stringify({ volume: state.volume, shop: state.shop, car: state.car })); } catch (err) { /* storage may be off */ } }
@@ -514,6 +514,18 @@
     // walk to the other radio: 'shop' or 'car'. The car's only plays while it has power.
     place: function (where, hasPower) { state.place = where === 'car' ? 'car' : 'shop'; if (state.place === 'shop') Radio.reception(0.2); power = where === 'car' ? hasPower !== false : true; sync(); },
     power: function (on) { on = !!on; if (on !== power) { power = on; sync(); } },
+    // Somebody in the room says something, wordlessly: 'walt' or 'dusty', for about that many seconds. A new line cuts off the last.
+    speak: function (who, seconds) {
+      if (!context() || state.volume <= 0) return;
+      if (ac.state !== 'running') { try { ac.resume(); } catch (err) { /* needs a click first */ } return; }
+      if (speech) { try { speech.g.gain.setTargetAtTime(0, ac.currentTime, 0.02); } catch (err) { /* gone */ } }
+      var g = ac.createGain(), tone = ac.createBiquadFilter(), ev = [], T = ac.currentTime + 0.05, old = who === 'dusty';
+      tone.type = 'lowpass'; tone.frequency.value = 3400; tone.connect(g); g.gain.value = 0.8; g.connect(master);
+      var p = player(ac, tone, 'talk'), me = speech = { g: g, p: p };
+      mumble(rng(Math.floor(Date.now() % 1e9)), ev, old ? 'singer' : 'host', 0, seconds, old ? 158 : 98, old ? 1.3 : 1.02);
+      ev.forEach(function (e) { p.play(e, T + e.t); });
+      setTimeout(function () { try { p.stop(); g.disconnect(); } catch (err) { /* gone */ } if (speech === me) speech = null; }, (seconds + 0.7) * 1000);
+    },
     // browsers keep sound off until the first click or key; call this from one
     wake: function () { if (ac && ac.state === 'suspended') { try { ac.resume(); } catch (err) { /* not yet */ } } else if (!cur) sync(); },
     // for tests: render a few seconds of a station without a speaker and return the samples
