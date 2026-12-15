@@ -832,4 +832,30 @@ test('every figure has a place to look it up, and the project record only holds 
   assert.deepStrictEqual(ingest.check([{ kind: 'fastener', key: 'e1/conv', text: '46 lb-ft' }]).bad.map((b) => b.why), ['no source given']);
 });
 
+test('radio: three stations, each bar always the same, every note in range', () => {
+  const Radio = require('../js/radio.js');
+  assert.deepStrictEqual(Radio.stations.map((s) => s.id), ['talk', 'rock', 'grass']);
+  Radio.stations.forEach((s) => {
+    const kinds = new Set();
+    for (let n = 5000; n < 5000 + s.cycle; n++) {
+      const ev = Radio.compose(s.id, n);
+      assert.deepStrictEqual(ev, Radio.compose(s.id, n), 'a bar is the same every time it is asked for');
+      ev.forEach((e, i) => {
+        kinds.add(e.k);
+        assert(e.t >= 0 && e.t < s.bar, s.id + ' bar ' + n + ': note outside the bar');
+        assert(i === 0 || e.t >= ev[i - 1].t, 'notes come in time order');
+        if (e.d !== undefined) assert(e.d > 0, s.id + ': a note with no length');
+        if (e.m !== undefined) assert(e.m >= 30 && e.m <= 96, s.id + ': pitch out of range');
+        if (e.k === 'syl') assert(e.f > 60 && e.f < 400);
+      });
+    }
+    assert(kinds.has('syl'), s.id + ' has somebody talking');
+    if (s.id === 'rock') ['kick', 'snare', 'gtr', 'bass', 'lead', 'sing'].forEach((k) => assert(kinds.has(k), 'rock needs ' + k));
+    if (s.id === 'grass') ['banjo', 'ubass', 'chop', 'fiddle', 'sing'].forEach((k) => assert(kinds.has(k), 'bluegrass needs ' + k));
+  });
+  assert.notDeepStrictEqual(Radio.compose('rock', 40), Radio.compose('rock', 76), 'the next song is a different song');
+  assert.strictEqual(Radio.describe('grass'), 'FM 90.1 Bluegrass');
+  assert.strictEqual(Radio.describe(null), 'off');
+});
+
 console.log('\n' + passed + ' tests passed');

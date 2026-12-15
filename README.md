@@ -65,6 +65,14 @@ Socket sizes, seized bolts, symptoms, minutes and dollar figures are game drafts
 - **Mock-up** is a view of its own. Move and tilt the engine with the buttons or the arrow keys and Q/E until every clearance is good, then tack the brackets. A bad position can be tacked above the strict mentor level, and is reported later. The clearance numbers are an invented model with real trade-offs, in `data/model.js`.
 - **Scorecard** tab: 100 minus points for time over par, wasted money, repairs, mishaps and faults left in finished steps. Par times and penalties are game values in `js/engine.js`.
 
+## The shop and the radio
+
+The Vehicle tab is the inside of the same patched lean-to the driving test starts from: tin walls, the workbench across the back, one bulb. Walls are drawn on the inside only, so the camera can stand outside and look in.
+
+There is a radio on the bench. Click it to go round the dial, or use the Radio control in the toolbar. Three stations: talk, classic rock and bluegrass. Nothing is recorded. `js/radio.js` makes every note up from oscillators and noise, the songs are its own, and the talking and singing are wordless. Stations run on the clock, so they carry on when nobody is listening.
+
+The Jeep has its own set: press **T** on a drive. It needs the battery connected, and it drops out when the electrics do.
+
 ## Checking the data
 
 Every figure started as a draft. Getting real ones in takes no code editing:

@@ -455,15 +455,16 @@ window.ShadetreeDrive = (function () {
       '<div><span class="k">Gear</span><span class="v" data-g="gear">D</span></div><div><span class="k">Oil psi</span><span class="v" data-g="oil">0</span></div>' +
       '<div><span class="k">Coolant &deg;F</span><span class="v" data-g="temp">0</span></div>' +
       '<div class="lamps"><span class="lamp" data-g="cel">CHECK ENGINE</span><span class="lamp" data-g="oillamp">OIL</span><span class="lamp" data-g="lowlamp">4-LO</span></div></div>' +
-      '<p class="drv-status" data-g="status" role="status"></p></div>' +
-      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake &middot; L low range &middot; I ignition &middot; H horn &middot; C camera &middot; R back on the road &middot; Esc end</div>' +
+      '<p class="drv-status" data-g="status" role="status"></p><p class="drv-radio" data-g="radio"></p></div>' +
+      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake &middot; L low range &middot; I ignition &middot; H horn &middot; T radio &middot; C camera &middot; R back on the road &middot; Esc end</div>' +
       '<div class="drv-result"></div></div>';
     host.querySelector('.drv-canvas').appendChild(W.renderer.domElement);
     G.el = {};
-    ['mph', 'rpm', 'gear', 'oil', 'temp', 'cel', 'oillamp', 'lowlamp', 'status'].forEach(function (k) { G.el[k] = host.querySelector('[data-g=' + k + ']'); });
+    ['mph', 'rpm', 'gear', 'oil', 'temp', 'cel', 'oillamp', 'lowlamp', 'status', 'radio'].forEach(function (k) { G.el[k] = host.querySelector('[data-g=' + k + ']'); });
     host.onclick = onClick;
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey); window.addEventListener('resize', resize);
     G.snd = o.sound ? startSound() : null;
+    if (RADIO) RADIO.place('car', carPower());
     resize();
     placeCamera(1);
     tell(line('brief'));
@@ -495,6 +496,10 @@ window.ShadetreeDrive = (function () {
     } catch (err) { return null; }
   }
 
+  // The set in the dash. It plays with the engine off, but not without a battery, and it drops out when the electrics do.
+  var RADIO = window.ShadetreeRadio || null;
+  function carPower() { return G.o.radio !== false && !(has('electrical') && G.cut > 0); }
+
   function onKey(e) {
     if (!G || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;
     var key = e.key.length === 1 ? e.key.toLowerCase() : e.key, name = KEYS[key], down = e.type === 'keydown';
@@ -505,6 +510,7 @@ window.ShadetreeDrive = (function () {
     else if (key === 'i') ignition();
     else if (key === 'r') recover();
     else if (key === 'l') lowRange();
+    else if (key === 't' && RADIO && !G.over) { if (carPower()) RADIO.next(); else status('The radio is dead: no power.', 'warn'); }
   }
   function onClick(e) {
     var el = e.target.closest('[data-d]');
@@ -907,6 +913,7 @@ window.ShadetreeDrive = (function () {
     var e = G.el, dead = has('gaugesdead') && G.eng === 'on', flick = has('electrical') && G.cut > 0, on = G.eng === 'on', speed = Math.abs(G.v);
     function put(el, v, cls) { if (el.textContent !== String(v)) el.textContent = v; if (cls != null && el.className !== cls) el.className = cls; }
     put(e.mph, Math.round(speed * MPH));
+    if (RADIO) { var pw = carPower(); RADIO.power(pw); put(e.radio, 'Radio: ' + (pw ? RADIO.describe(RADIO.state().car) : 'no power')); }
     put(e.rpm, flick ? '--' : Math.round(G.rpm / 50) * 50);
     put(e.gear, G.eng !== 'on' ? (G.eng === 'crank' ? 'START' : 'OFF') : !G.drive ? 'N?' : G.dir < 0 ? 'R' : 'D' + (G.gear + 1));
     put(e.oil, dead || flick ? '--' : Math.round(G.psi), 'v' + (!dead && on && G.psi < 12 ? ' hot' : ''));
@@ -955,6 +962,7 @@ window.ShadetreeDrive = (function () {
     cancelAnimationFrame(G.raf);
     window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('resize', resize);
     if (G.snd) { try { G.snd.ac.close(); } catch (err) { /* already closed */ } }
+    if (RADIO) RADIO.place('shop');
     G.host.onclick = null; G.host.innerHTML = '';
     G = null;
   }

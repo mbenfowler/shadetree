@@ -141,6 +141,82 @@ window.ShadetreeView = (function () {
     return sp;
   }
 
+  // ---------- the shop: the inside of the patched lean-to the driving test starts from ----------
+  // Inches, like the model. The Jeep's nose points at the door; the workbench runs across the back wall behind it.
+  // Walls, floor and roof are drawn on one face only, so the camera can stand outside and still see in.
+  var ROOM = { x0: -126, x1: 150, z: 126, h: 114, door: 63 };
+  function sheet(light, dark, speck) {
+    var c = document.createElement('canvas'), x = c.getContext('2d'), i;
+    c.width = c.height = 128;
+    x.fillStyle = light; x.fillRect(0, 0, 128, 128);
+    if (speck) {
+      for (i = 0; i < 900; i++) { x.fillStyle = i % 3 ? dark : 'rgba(255,255,255,.07)'; x.globalAlpha = 0.25; x.fillRect((i * 53) % 128, (i * 97 + (i * i) % 31) % 128, 1 + i % 2, 1 + i % 2); }
+    } else {
+      for (i = 0; i < 8; i++) { var gr = x.createLinearGradient(i * 16, 0, i * 16 + 16, 0); gr.addColorStop(0, dark); gr.addColorStop(0.5, light); gr.addColorStop(1, dark); x.fillStyle = gr; x.globalAlpha = 0.55; x.fillRect(i * 16, 0, 16, 128); }
+      x.globalAlpha = 0.18; x.fillStyle = '#6b3a1c';
+      for (i = 0; i < 14; i++) x.fillRect((i * 41) % 128, (i * 67) % 128, 3 + i % 5, 8 + (i * 13) % 30);     // rust runs
+    }
+    var t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  }
+  function buildShop(scene) {
+    var g = new THREE.Group(), tin = sheet('#ffffff', '#b9b9b9'), crete = sheet('#ffffff', '#8a8a8a', true), W = ROOM.z, H = ROOM.h, L = ROOM.x1 - ROOM.x0, cx = (ROOM.x0 + ROOM.x1) / 2;
+    function lam(c, o) { return new THREE.MeshLambertMaterial(Object.assign({ color: c }, o || {})); }
+    function box(w, h, d, x, y, z, c) { var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof c === 'number' ? lam(c) : c); m.position.set(x, y, z); g.add(m); return m; }
+    function cyl(r, h, x, y, z, c, seg) { var m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg || 18), typeof c === 'number' ? lam(c) : c); m.position.set(x, y, z); g.add(m); return m; }
+    function pane(w, h, x, y, z, rx, ry, c, tex, rep) {
+      var map = null;
+      if (tex) { map = tex.clone(); map.needsUpdate = true; map.repeat.set(Math.max(1, Math.round(w / (rep || 48))), Math.max(1, Math.round(h / (rep || 48)))); }
+      var m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lam(c, { map: map })); m.position.set(x, y, z); m.rotation.set(rx, ry, 0); g.add(m); return m;
+    }
+    var UP = -Math.PI / 2;
+    pane(1600, 1600, cx, -0.6, 0, UP, 0, 0x4a463f);                                     // the yard outside
+    pane(260, 2 * ROOM.door + 130, ROOM.x1 + 130, -0.4, 0, UP, 0, 0x76736b, crete, 60); // cracked apron in front of the door
+    pane(L, 2 * W, cx, 0, 0, UP, 0, 0x6a665f, crete, 60);                               // the floor
+    [[30, 8, 13], [-52, -20, 9], [60, -44, 7], [-10, 60, 11], [96, 30, 6]].forEach(function (s) {
+      var d = new THREE.Mesh(new THREE.CircleGeometry(s[2], 20), lam(0x2a2724, { transparent: true, opacity: 0.55 })); d.rotation.x = UP; d.position.set(s[0], 0.15, s[1]); g.add(d);
+    });
+    [[-70, 40, 0.3, 90], [70, -70, -0.5, 70], [110, 80, 1.1, 60]].forEach(function (k) { var m = pane(1.3, k[3], k[0], 0.12, k[1], UP, 0, 0x3d3a35); m.rotation.z = k[2]; });
+    pane(2 * W, H, ROOM.x0, H / 2, 0, 0, Math.PI / 2, 0xb3ac99, tin);                   // back wall
+    pane(L, H, cx, H / 2, -W, 0, 0, 0xa9a28f, tin);                                     // driver's side
+    pane(L, H, cx, H / 2, W, 0, Math.PI, 0xb9b2a0, tin);                                // passenger side
+    pane(W - ROOM.door, H, ROOM.x1, H / 2, -(W + ROOM.door) / 2, 0, -Math.PI / 2, 0xb3ac99, tin);   // either side of the door
+    pane(W - ROOM.door, H, ROOM.x1, H / 2, (W + ROOM.door) / 2, 0, -Math.PI / 2, 0x8e9194, tin);
+    pane(2 * ROOM.door, 24, ROOM.x1, H - 12, 0, 0, -Math.PI / 2, 0xa9a28f, tin);
+    pane(87, 51, -12, 55, W - 0.6, 0, Math.PI, 0x7a4a2c, tin);                          // the rusty sheet screwed over a hole
+    pane(63, 43, ROOM.x0 + 0.6, 75, -71, 0, Math.PI / 2, 0x8e9194, tin);
+    var roof = pane(L + 20, 2 * W + 20, cx, H + 6, 0, Math.PI / 2, 0, 0x6b4634, tin); roof.rotation.y = 0.07;
+    [-84, 0, 84].forEach(function (z) { box(L, 5, 3, cx, H - 2.5 + z * -0.07, z, 0x4a3a2a); });   // rafters
+    // the workbench across the back, with the red toolbox on it
+    var bx = ROOM.x0 + 20;
+    box(28, 3, 2 * W - 24, bx, 33.5, 0, 0x6b5438);
+    box(24, 32, 2 * W - 30, bx - 1, 16, 0, 0x5a4632);
+    box(20, 10, 43, bx, 40, -63, 0xb3261e); box(20.4, 1, 43.4, bx, 42, -63, 0x7d1a15);
+    box(1, 34, 96, ROOM.x0 + 1, 68, 6, 0x8a6f4a);                                        // pegboard
+    [[-30, 20, 0.2], [-18, 16, -0.15], [-8, 22, 0.1], [4, 12, 0], [14, 18, -0.3], [28, 14, 0.25], [40, 24, 0]].forEach(function (t) {
+      var m = box(0.8, t[1], 2.2, ROOM.x0 + 2, 70, t[0], 0xb8bcc2); m.rotation.x = t[2];
+    });
+    box(16, 67, 20, -63, 33.5, -W + 12, 0x4c5a66); box(0.6, 60, 0.8, -54.8, 34, -W + 12, 0x39444e);   // steel cabinet
+    box(64, 1.5, 10, 40, 60, -W + 6, 0x6b5438);                                          // shelf of cans
+    [[16, 0xc9b23a, 4, 9], [26, 0x2f5fa8, 3.4, 7], [34, 0xb3261e, 3.4, 7], [44, 0xd8d4c6, 4.4, 10], [56, 0x3c7a4a, 3.6, 8], [64, 0x222222, 3, 6]].forEach(function (c) { cyl(c[2], c[3], c[0], 60.75 + c[3] / 2, -W + 6, c[1]); });
+    [5, 14.5, 24].forEach(function (y, i) { cyl(14, 9, ROOM.x1 - 22 + i, y, W - 24 - i * 1.5, 0x17181a, 20); });   // old tyres in the corner
+    cyl(11.5, 34, -58, 17, W - 18, 0x2f5fa8, 20); cyl(11.9, 1, -58, 34.2, W - 18, 0x24497f, 20);                  // oil drum
+    box(30, 3, 14, 96, 3.5, -W + 26, 0x8a2a20); [[84, -W + 21], [84, -W + 31], [108, -W + 21], [108, -W + 31]].forEach(function (w) { cyl(1.6, 1.4, w[0], 1.4, w[1], 0x111111, 10).rotation.x = Math.PI / 2; });   // creeper
+    // one bulb on a cord
+    cyl(0.25, 26, 12, H - 13, 0, 0x1c1c1c, 6);
+    var bulb = new THREE.Mesh(new THREE.SphereGeometry(2.6, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffe2a0 })); bulb.position.set(12, H - 27, 0); g.add(bulb);
+    var lamp = new THREE.PointLight(0xffd9a0, 0.45, 420); lamp.position.set(12, H - 30, 0); g.add(lamp);
+    // the radio on the bench: click it to go round the dial
+    var rz = 52, dial = new THREE.MeshBasicMaterial({ color: 0x3a3323 });
+    var body = box(7, 9, 17, bx + 3, 39.5, rz, 0x3a2f28);
+    box(0.4, 6.4, 7.5, bx + 6.6, 39.6, rz - 4, 0x8c7a5a);                                // speaker cloth
+    var strip = box(0.4, 1.8, 6.6, bx + 6.6, 41.6, rz + 4.2, dial);
+    [2.4, 6].forEach(function (o) { cyl(0.9, 0.8, bx + 6.9, 38, rz + o, 0xd8d4c6, 12).rotation.z = Math.PI / 2; });
+    var aerial = cyl(0.14, 20, bx + 1, 52, rz + 9.5, 0xc8ccd2, 6); aerial.rotation.x = 0.35;
+    scene.add(g);
+    return { meshes: [body, strip], dial: dial };
+  }
+
   function init() {
     var renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -155,7 +231,7 @@ window.ShadetreeView = (function () {
     var sun = new THREE.DirectionalLight(0xffffff, 0.6);
     sun.position.set(120, 200, 90);
     scene.add(sun);
-    scene.add(new THREE.GridHelper(480, 40, 0x3a424e, 0x242a33));
+    var shop = buildShop(scene);
 
     var groups = {}, pickable = [], bolts = [], links = [];
     D.modelParts.forEach(function (part) {
@@ -226,8 +302,8 @@ window.ShadetreeView = (function () {
 
     S = { renderer: renderer, scene: scene, camera: camera, controls: controls, groups: groups, pickable: pickable, bolts: bolts, links: links,
       ray: new THREE.Raycaster(), down: null, wrench: wrench, grip: grip, spec: spec, specCanvas: specCanvas, specText: '', specAt: null,
-      anims: [], off: {} };
-    applyCamera();
+      anims: [], off: {}, radio: shop, overRadio: false };
+    applyCamera(); showRadio();
 
     var el = renderer.domElement;
     el.addEventListener('pointerdown', function (e) { S.down = [e.clientX, e.clientY]; });
@@ -237,13 +313,17 @@ window.ShadetreeView = (function () {
       S.down = null;
       if (moved > 6) return;
       var hit = pick(e);
+      if (hit && hit.radio) { turnDial(); return; }
       if (hit && hit.bolt) clickBolt(hit.bolt, hit.id);
       else if (hit && hit.link) clickLink(hit.link, hit.id);
       else { view.selected = hit ? hit.id : null; view.group = null; refresh(); }
     });
     el.addEventListener('pointermove', function (e) {
       if (e.buttons) return;
-      var hit = pick(e), id = hit ? hit.id : null, bolt = hit ? hit.bolt || null : null, link = hit ? hit.link || null : null;
+      var hit = pick(e), over = !!(hit && hit.radio), tip = host && host.querySelector('.v3d-note');
+      if (over !== S.overRadio) { S.overRadio = over; el.style.cursor = over ? 'pointer' : 'grab'; if (tip) tip.textContent = over ? 'Radio: ' + radioText() + '. Click for the next station.' : NOTE; }
+      if (over) return;
+      var id = hit ? hit.id : null, bolt = hit ? hit.bolt || null : null, link = hit ? hit.link || null : null;
       if (id !== view.hover || bolt !== view.hoverBolt || link !== view.hoverLink) {
         view.hover = id; view.hoverBolt = bolt; view.hoverLink = link;
         var note = host && host.querySelector('.v3d-note');
@@ -278,8 +358,19 @@ window.ShadetreeView = (function () {
     var list = S.pickable.filter(function (m) {
       return m.visible && m.parent.visible && !(view.seeThrough && partById(m.userData.id).body);
     });
-    var hit = S.ray.intersectObjects(list, false)[0];
+    var hit = S.ray.intersectObjects(list, false)[0], rad = S.ray.intersectObjects(S.radio.meshes, false)[0];
+    if (rad && (!hit || rad.distance < hit.distance)) return { radio: true };
     return hit ? hit.object.userData : null;
+  }
+
+  // ---------- the radio on the bench ----------
+  var RADIO = window.ShadetreeRadio || null;
+  function radioText() { return RADIO ? RADIO.describe(RADIO.state().shop) : 'off'; }
+  function showRadio() { if (S) S.radio.dial.color.setHex(RADIO && RADIO.state().shop ? 0xffc861 : 0x3a3323); }
+  function turnDial() {
+    if (!RADIO) return;
+    RADIO.next();
+    showRadio(); toast('Radio: ' + radioText() + '.', 'ok'); refresh();
   }
 
   function boltMesh(b, partId) {
@@ -843,6 +934,12 @@ window.ShadetreeView = (function () {
     if (view.scene === 'vehicle') html += '<label><input type="checkbox" data-v="ghost"' + (view.seeThrough ? ' checked' : '') + '> See-through body</label>';
     html += '<label>Explode <input type="range" min="0" max="1" step="0.01" value="' + view.explode + '" data-v="explode"></label>' +
       '<button type="button" data-v="reset">Reset view</button>';
+    if (RADIO) {
+      var rs = RADIO.state();
+      html += '<label>Radio <select data-v="radio"><option value="">Off</option>' + RADIO.stations.map(function (s) {
+        return '<option value="' + s.id + '"' + (rs.shop === s.id ? ' selected' : '') + '>' + esc(s.dial + ' ' + s.name) + '</option>';
+      }).join('') + '</select><input type="range" min="0" max="1" step="0.05" value="' + rs.volume + '" data-v="volume" aria-label="Radio volume" style="width:70px"></label>';
+    }
     if (working()) {
       html += '<label>Mentor <select data-v="level">' + LEVELS.map(function (l) {
         return '<option value="' + l[0] + '"' + (snap.level === l[0] ? ' selected' : '') + '>' + esc(l[1]) + '</option>';
@@ -910,6 +1007,7 @@ window.ShadetreeView = (function () {
     el.classList.add('on');
     var after = { settled: 0 };
     window.ShadetreeDrive.start(el, { plan: plan, ctx: snap.ctx, sound: view.sound, damage: snap.st.damage || {},
+      radio: !plan.items.some(function (i) { return i.id === 'battery'; }),   // the set in the dash needs the battery
       partFor: function (name) { return E.damagePart(name, plan.cfg, snap.ctx); },
       onDone: function (res) { after = api.driveDone(res, plan.silent) || after; },
       onReveal: function () { api.revealSymptoms(); },
@@ -1062,6 +1160,7 @@ window.ShadetreeView = (function () {
   }
 
   function refresh() {
+    showRadio();
     if (!host) return;
     var snap = snapshot();
     host.querySelector('.v3d-tools').innerHTML = toolbarHtml(snap);
@@ -1154,6 +1253,8 @@ window.ShadetreeView = (function () {
     else if (act === 'smart') api.set('smart', e.target.checked);
     else if (act === 'ext') view.tool.ext = e.target.checked;
     else if (act === 'sound') view.sound = e.target.checked;
+    else if (act === 'radio' && RADIO) { RADIO.tune(e.target.value || null); showRadio(); }
+    else if (act === 'volume' && RADIO) RADIO.volume(e.target.value);
     else if (act === 'level') { api.set('level', e.target.value); api.refreshTabs(); refresh(); }
   }
 
