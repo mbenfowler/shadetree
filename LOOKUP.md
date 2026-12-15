@@ -135,8 +135,8 @@ For each step, open the matching removal or installation procedure and fill in t
 | Drain coolant, remove radiator and fan | Radiator mounting bolts × 6 | | |
 | Label and unplug the engine wiring | none | | |
 | Exhaust off | Exhaust flange nuts at the manifold × 2 | | |
-| Driveshafts out | Rear driveshaft strap bolts × 4; Front driveshaft strap bolts × 4 | | |
-| Transfer case and transmission out | Transfer case mounting nuts × 6; Gearbox to engine bolts × 6 | | |
+| Driveshafts out | Rear driveshaft strap bolts × 4; Front driveshaft strap bolts × 4; Front driveshaft bolts at the transfer case × 4 | | |
+| Transfer case and transmission out | Transmission mount nuts under the skid plate × 4; Transfer case mounting nuts × 6; Gearbox to engine bolts × 6 | | |
 | Engine out | Engine mount through-bolts × 2 | | |
 | Clean and inspect the bay | Old frame bracket bolts × 4 | | |
 | Mock-up: set engine position | none | | |
@@ -184,10 +184,13 @@ For each step, open the matching removal or installation procedure and fill in t
 
 ## Reported
 
-- **Transmission mount and skid plate:** Transmission mount cushion to skid plate: nuts at 21 lb-ft. Cushion to transmission bracket: nuts at 30 lb-ft. Bracket to automatic transmission: bolts at 40 lb-ft. None are in the game. (1998 TJ service manual, p. 13-6, 9-67, 9-68)
 - **Transmission mount and skid plate:** The manual disagrees with itself on the skid plate bolts: 55 lb-ft in the frame and engine sections, 31 lb-ft in the gearbox section. The game uses 55. (1998 TJ service manual, p. 13-5, 9-68, 21-43)
 - **Measure for and fit the driveshafts:** The front driveshaft bolts to the transfer case yoke with its own bolts at 20 lb-ft; only the axle ends use straps. The stock rear shaft is a slip yoke with a dust boot clamp that is crimped on. Yokes are marked before removal so they go back the same way round. (1998 TJ service manual, p. 3-7, 3-8)
 - **Transfer case and transmission out:** Stock torques not in the game: clutch housing to engine 28 lb-ft, clutch housing to gearbox 27 lb-ft, rear crossmember to frame 31 lb-ft, gearbox to rear support 33 lb-ft. (1998 TJ service manual, p. 21-42)
-- **Engine out:** Each stock front mount: undo the through-bolt nut first, then the insulator bolts and nuts, then pull the through-bolt. Going back: bracket to block 46 lb-ft, insulator 38 lb-ft, through-bolt nut 51 lb-ft. (1998 TJ service manual, p. 9-66)
 - **Engine out:** Engine removal also disconnects, none of which the game has as items: starter solenoid wires, generator plugs, coil and distributor plugs, oil pressure sender, harness ground at the dipstick tube stud, body ground at the engine, heater hoses, crankcase vent hoses, throttle and cruise cables, six injector plugs and the sensors on the intake. (1998 TJ service manual, p. 9-68)
-- **Transmission mount and skid plate:** Counts still open: the drawings of the transmission mount and of the stock engine mounts do not show every nut and bolt. Count them on the Jeep. (1998 TJ service manual, Fig. 5, p. 13-5 and Fig. 25, p. 9-66)
+- **Transmission mount and skid plate:** Stock transmission mount: four M8 lock nuts to the skid plate (21 lb-ft) and four M10 nuts to the transmission bracket (30 lb-ft). The game now has the four under the plate as something to undo; fitting a mount for the new transmission is still not a job. (1997-1999 TJ parts list, Fig. 009-140; 1998 TJ service manual, p. 13-6, 9-68)
+- **Engine out:** Stock front mounts, both sides together: two through-bolts with M12 x 1.75 lock nuts, six 3/8-16 screws holding the brackets to the block, and one M10 bolt and one M10 nut a side holding each rubber to the frame. The game only has the two through-bolts. (1997-1999 TJ parts list, Fig. 009-130)
+- **Drain coolant, remove radiator and fan:** The parts list shows five 1/4-20 clip nuts for the radiator where the manual says six bolts, and the game calls them M6. Count and measure on the Jeep. The stock thermostat is 195 F. (1997-1999 TJ parts list, Fig. 007-110; 1998 TJ service manual, p. 7-26)
+- **Transfer case and transmission out:** The game has six gearbox-to-engine bolts. The parts list shows, for the 4.0L, two M12 x 1.75 x 50 bolts, two M12 lock nuts and three M8 bolts at the clutch housing, and nine M10 x 1.25 bolts holding the housing to the gearbox. Not settled: count on the Jeep. (1997-1999 TJ parts list, Fig. 006-210)
+- **Exhaust off:** Confirmed: two nuts on two 3/8-16 studs at the manifold. Further back there are two rubber insulators and four 5/16-18 hanger screws that the game does not have. (1997-1999 TJ parts list, Fig. 011-110)
+- **Transfer case: new input gear, then install:** Changing the input gear is still one tick. Real figures for when it becomes a job: front bearing retainer bolts 16 lb-ft, case half bolts 20 to 25 lb-ft, rear retainer and extension housing bolts 26 to 34 lb-ft, front yoke nut 90 to 130 lb-ft, range lever nut 20 to 25 lb-ft. (1998 TJ service manual, p. 21-177, 21-183, 21-192)

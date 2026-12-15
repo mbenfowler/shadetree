@@ -41,7 +41,8 @@
         [{ step: 'e5', group: 'straps', place: [row([tcRear - 2.9, 23.7, -1.2], [0, 0, 2.4], [0, -1, 0], 2), row([tcRear - 1.5, 23.7, -1.2], [0, 0, 2.4], [0, -1, 0], 2),
         row([-39.6, 13.9, -1.2], [0, 0, 2.4], [0, -1, 0], 2), row([-38.3, 13.9, -1.2], [0, 0, 2.4], [0, -1, 0], 2)] }];
     }
-    var fb = fast && fast.stock ? [{ step: 'c7', group: 'fstraps', asFound: true, place: [row([38.7, 13.9, -9.2], [0, 0, 2.4], [0, -1, 0], 2), row([40, 13.9, -9.2], [0, 0, 2.4], [0, -1, 0], 2)] }] : null;
+    var fb = fast && fast.stock ? [{ step: 'c7', group: 'fstraps', asFound: true, place: [row([38.7, 13.9, -9.2], [0, 0, 2.4], [0, -1, 0], 2), row([40, 13.9, -9.2], [0, 0, 2.4], [0, -1, 0], 2)] },
+      { step: 'c7', group: 'fflange', asFound: true, place: [{ c: [tcFront + 0.6, 21.9, -7.5], r: 1.9, n: [1, 0, 0], count: 4 }] }] : null;
     if (fast && fast.stock) { tb[0].asFound = true; tb[0].tight = true; cb[0].asFound = true; }
     var ready = !!fast && !fast.stock;
     return {
@@ -99,9 +100,10 @@
           offWhy: { stop: 'Negative first. A wrench on the positive that touches the body welds itself there.', mishap: { id: 'spark-off', text: 'Positive cable pulled first: the wrench arced against the fender.', minutes: 5 } } }
       ] },
     { id: 'skid', name: 'Skid plate and transmission mount', system: 'Drivetrain', stock: true, removedBy: 'c8', installedBy: 'e4', showWhenReady: true, pull: [0, -15, -78], steps: ['c8', 'e4'],
-      about: 'Carries the back of the transmission. Six bolts into threaded inserts in the frame, and the inserts seize. It comes off to drop the drivetrain and has to be modified for the new mount position.',
+      about: 'Carries the back of the transmission. Six bolts into threaded inserts in the frame, and the inserts seize. Four nuts underneath hold the transmission mount to it, and they come off first. It comes off to drop the drivetrain and has to be modified for the new mount position.',
       bolts: [{ step: 'e4', group: 'skid', asFound: true, seized: [0, 3], heatOk: true, tight: true,
-        place: [row([-11, 16.7, -13.5], [14, 0, 0], [0, -1, 0], 3), row([-11, 16.7, 13.5], [14, 0, 0], [0, -1, 0], 3)] }],
+        place: [row([-11, 16.7, -13.5], [14, 0, 0], [0, -1, 0], 3), row([-11, 16.7, 13.5], [14, 0, 0], [0, -1, 0], 3)] },
+        { step: 'c8', group: 'smount', asFound: true, place: [row([1.5, 16.7, -1.6], [0, 0, 3.2], [0, -1, 0], 2), row([4.5, 16.7, -1.6], [0, 0, 3.2], [0, -1, 0], 2)] }],
       shapes: [box([3, 17.2, 0], [38, 1, 30], C.frame)] },
 
     // ---------- body ----------
