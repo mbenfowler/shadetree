@@ -12,9 +12,9 @@
   var E = root.Shadetree || (typeof require !== 'undefined' ? require('../js/engine.js') : null);
   // BEGIN FINDINGS
   var verified = [
-    {"kind":"fastener","key":"e3/tcase","torque":"26 lb-ft","source":"1998 TJ service manual, p. 21-43 and 21-170 (35 N·m); spec chart p. 21-73 gives 22 to 30 lb-ft","by":"","date":"2026-12-15"},
-    {"kind":"fastener","key":"e3m/tcasem","torque":"26 lb-ft","source":"1998 TJ service manual, p. 21-43 and 21-170 (35 N·m); spec chart p. 21-73 gives 22 to 30 lb-ft","by":"","date":"2026-12-15"},
-    {"kind":"fastener","key":"e4/skid","torque":"55 lb-ft","source":"1998 TJ service manual, p. 13-5, 13-13 and 9-68 (74 to 75 N·m). The gearbox section, p. 21-43, says 31 lb-ft instead","by":"","date":"2026-12-15"},
+    {"kind":"fastener","key":"e3/tcase","torque":"26 lb-ft","qty":6,"source":"1998 TJ service manual, p. 21-43 and 21-170 (35 N·m); six studs counted in Fig. 2, p. 21-170; spec chart p. 21-73 gives 22 to 30 lb-ft","by":"","date":"2026-12-15"},
+    {"kind":"fastener","key":"e3m/tcasem","torque":"26 lb-ft","qty":6,"source":"1998 TJ service manual, p. 21-43 and 21-170 (35 N·m); six studs counted in Fig. 2, p. 21-170; spec chart p. 21-73 gives 22 to 30 lb-ft","by":"","date":"2026-12-15"},
+    {"kind":"fastener","key":"e4/skid","torque":"55 lb-ft","qty":6,"source":"1998 TJ service manual, p. 13-5, 13-13 and 9-68 (74 to 75 N·m); six bolts, three a side, counted in Fig. 6, p. 13-5. The gearbox section, p. 21-43, says 31 lb-ft instead","by":"","date":"2026-12-15"},
     {"kind":"fastener","key":"e5/straps","torque":"14 lb-ft","source":"1998 TJ service manual, p. 3-8 (19 N·m), also p. 21-43 as 170 in-lb","by":"","date":"2026-12-15"},
     {"kind":"fastener","key":"f11m/slave","torque":"17 lb-ft","source":"1998 TJ service manual, p. 6-13 (23 N·m)","by":"","date":"2026-12-15"},
     {"kind":"gap","step":"e4","text":"Transmission mount cushion to skid plate: nuts at 21 lb-ft. Cushion to transmission bracket: nuts at 30 lb-ft. Bracket to automatic transmission: bolts at 40 lb-ft. None are in the game.","source":"1998 TJ service manual, p. 13-6, 9-67, 9-68","by":"","date":"2026-12-15"},
@@ -22,7 +22,8 @@
     {"kind":"gap","step":"e5","text":"The front driveshaft bolts to the transfer case yoke with its own bolts at 20 lb-ft; only the axle ends use straps. The stock rear shaft is a slip yoke with a dust boot clamp that is crimped on. Yokes are marked before removal so they go back the same way round.","source":"1998 TJ service manual, p. 3-7, 3-8","by":"","date":"2026-12-15"},
     {"kind":"gap","step":"c8","text":"Stock torques not in the game: clutch housing to engine 28 lb-ft, clutch housing to gearbox 27 lb-ft, rear crossmember to frame 31 lb-ft, gearbox to rear support 33 lb-ft.","source":"1998 TJ service manual, p. 21-42","by":"","date":"2026-12-15"},
     {"kind":"gap","step":"c9","text":"Each stock front mount: undo the through-bolt nut first, then the insulator bolts and nuts, then pull the through-bolt. Going back: bracket to block 46 lb-ft, insulator 38 lb-ft, through-bolt nut 51 lb-ft.","source":"1998 TJ service manual, p. 9-66","by":"","date":"2026-12-15"},
-    {"kind":"gap","step":"c9","text":"Engine removal also disconnects, none of which the game has as items: starter solenoid wires, generator plugs, coil and distributor plugs, oil pressure sender, harness ground at the dipstick tube stud, body ground at the engine, heater hoses, crankcase vent hoses, throttle and cruise cables, six injector plugs and the sensors on the intake.","source":"1998 TJ service manual, p. 9-68","by":"","date":"2026-12-15"}
+    {"kind":"gap","step":"c9","text":"Engine removal also disconnects, none of which the game has as items: starter solenoid wires, generator plugs, coil and distributor plugs, oil pressure sender, harness ground at the dipstick tube stud, body ground at the engine, heater hoses, crankcase vent hoses, throttle and cruise cables, six injector plugs and the sensors on the intake.","source":"1998 TJ service manual, p. 9-68","by":"","date":"2026-12-15"},
+    {"kind":"gap","step":"e4","text":"Counts still open: the drawings of the transmission mount and of the stock engine mounts do not show every nut and bolt. Count them on the Jeep.","source":"1998 TJ service manual, Fig. 5, p. 13-5 and Fig. 25, p. 9-66","by":"","date":"2026-12-15"}
   ];
   // END FINDINGS
   root.SwapData = root.SwapData || {};
