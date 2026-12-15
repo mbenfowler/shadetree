@@ -90,7 +90,7 @@ The Garage tab has a budget. Going over it costs points. Buying an engine or the
 
 ## The shop and the radio
 
-**On foot.** The Vehicle tab has Overview and On foot. On foot: W A S D to walk, drag to look, C to crouch, X for the creeper. You can only work on what you can reach, the Jeep is in the way unless you are on the creeper, and you cannot stand up underneath it. The tools lie on the bench: click one to pick it up. Walt walks round to whatever he is talking about and points at it.
+**On foot.** The Vehicle tab has Overview and On foot. On foot: W A S D to walk, drag to look, C to crouch, X for the creeper. You can only work on what you can reach, the Jeep is in the way unless you are on the creeper, and you cannot stand up underneath it. The tools lie on the bench: click one to pick it up. Walt walks round to whatever he is talking about and points at it. Left alone he works along the bench and looks back at you now and then. He has a favourite station, and dances when it is on.
 
 The Vehicle tab is the inside of the same patched lean-to the driving test starts from: tin walls, the workbench across the back, one bulb. Walls are drawn on the inside only, so the camera can stand outside and look in.
 

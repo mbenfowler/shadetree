@@ -284,8 +284,12 @@ window.ShadetreeView = (function () {
     feet.stance = feet.y < 20 ? 'creeper' : feet.y < 48 ? 'crouch' : 'stand';
   }
 
-  // ---------- Walt: he walks round to whatever he is talking about, and points ----------
+  // ---------- Walt: he putters at the workbench, glances back at you, walks round to whatever he is talking about and points,
+  // and dances when his station is on ----------
   var RING = { vehicle: [-90, 94, -54, 54], bench: [4, 72, -38, 38] }, WALT_HOME = { vehicle: [-90, -30], bench: [4, -26] };
+  var WALT_X = -90, WALT_SPOTS = [-32, -18, -4, 10, 24, 36], WALT_FAV = 'grass';   // where he stands at the workbench; his station is the bluegrass one
+  function wrap(a) { return ((a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; }
+  function favOn() { if (!RADIO || view.driving) return false; var s = RADIO.state(); return s.place === 'shop' && s.shop === WALT_FAV && s.volume > 0; }
   function ringLen(r) { return 2 * (r[1] - r[0] + r[3] - r[2]); }
   function ringAt(r, s) {
     var w = r[1] - r[0], d = r[3] - r[2], P = 2 * (w + d);
@@ -308,29 +312,79 @@ window.ShadetreeView = (function () {
     [legL, legR].forEach(function (l) { bit(7, 30, 7.5, 0, -15, 0, cover, l); bit(7.4, 4, 11, 0, -30, 1.6, 0x2a2420, l); });
     [armL, armR].forEach(function (a) { bit(5, 22, 5.6, 0, -11, 0, 0x8a4a3a, a); bit(4.6, 5, 5, 0, -24.5, 0, skin, a); });
     bit(18, 24, 10.5, 0, 44, 0, cover); bit(15, 11, 3.5, 0, 39, 6, cover); bit(18.4, 6, 10.9, 0, 54.5, 0, 0x8a4a3a);
-    bit(11, 11, 10.5, 0, 62.5, 0, skin); bit(12, 3.6, 11.6, 0, 69.3, 0, 0xb3261e); bit(11, 1, 5.5, 0, 67.9, 7.6, 0x8a1c16);
-    bit(10.4, 6, 3, 0, 58.6, 4.8, 0xdcdcdc); bit(1.4, 1.4, 0.6, 2.6, 64, 5.3, 0x1c1c1e); bit(1.4, 1.4, 0.6, -2.6, 64, 5.3, 0x1c1c1e);
+    var head = new THREE.Group(); head.position.set(0, 57, 0); g.add(head);           // the head turns on its own, to look back over a shoulder
+    bit(11, 11, 10.5, 0, 5.5, 0, skin, head); bit(12, 3.6, 11.6, 0, 12.3, 0, 0xb3261e, head); bit(11, 1, 5.5, 0, 10.9, 7.6, 0x8a1c16, head);
+    bit(10.4, 6, 3, 0, 1.6, 4.8, 0xdcdcdc, head); bit(1.4, 1.4, 0.6, 2.6, 7, 5.3, 0x1c1c1e, head); bit(1.4, 1.4, 0.6, -2.6, 7, 5.3, 0x1c1c1e, head);
+    bit(1.1, 9, 1.1, 0, -29, 2.5, 0xb9bec6, armR); bit(2.6, 2, 1.3, 0, -33.5, 2.5, 0xb9bec6, armR);   // the wrench that never leaves his hand
+    g.rotation.order = 'YXZ';
     scene.add(g);
-    return { g: g, legL: legL, legR: legR, armL: armL, armR: armR, s: 0, scene: null, point: null, phase: 0 };
+    return { g: g, head: head, legL: legL, legR: legR, armL: armL, armR: armR, s: 0, out: 0, scene: null, point: null, phase: 0, mode: 'work', t: 4, spot: 1, fav: false, glance: 5, beat: 0 };
+  }
+  // Left alone he works along the bench: a spell at one spot, a look over his shoulder at you, a move to the next.
+  function waltMind(dt, atSpot) {
+    var w = S.walt, fav = favOn();
+    if (fav && !w.fav && w.mode !== 'dance') { w.mode = 'hear'; w.t = 0.9; }        // somebody found his station
+    w.fav = fav;
+    if (w.mode === 'dance' && !fav) { w.mode = 'work'; w.t = 3; }
+    if (!atSpot) return;
+    w.t -= dt;
+    if (w.mode === 'work') {
+      w.glance -= dt;
+      if (w.glance <= 0) { w.mode = 'check'; w.back = w.t; w.t = 1.8 + Math.random() * 1.4; w.glance = 7 + Math.random() * 11; return; }
+    }
+    if (w.t > 0) return;
+    if (w.mode === 'check') { w.mode = 'work'; w.t = Math.max(2, w.back || 0); }
+    else if (w.mode === 'hear' || (w.mode === 'work' && fav && Math.random() < 0.6)) { w.mode = 'dance'; w.t = 6 + Math.random() * 5; w.beat = 0; }
+    else {                                                                           // on to another job along the bench
+      var next = w.spot;
+      while (next === w.spot) next = Math.floor(Math.random() * WALT_SPOTS.length);
+      w.spot = next; w.mode = 'work'; w.t = 6 + Math.random() * 9;
+    }
   }
   function waltStep(dt) {
-    var w = S.walt, r = RING[view.scene], P = ringLen(r), home = WALT_HOME[view.scene];
-    if (w.scene !== view.scene) { w.scene = view.scene; w.s = ringNear(r, home[0], home[1]); }
-    var talking = !!(view.say && w.point), goal = talking ? ringNear(r, w.point.x, w.point.z) : ringNear(r, home[0], home[1]);
-    var diff = ((goal - w.s) % P + P) % P;
+    var w = S.walt, r = RING[view.scene], P = ringLen(r);
+    if (w.scene !== view.scene) { w.scene = view.scene; w.s = ringNear(r, r[0], WALT_SPOTS[w.spot]); w.out = r[0] - WALT_X; }
+    var talking = !!view.say, pointing = talking && !!w.point;
+    // where he is headed: a place on the ring round the work, and how far off it towards the workbench
+    var goal = pointing ? ringNear(r, w.point.x, w.point.z) : ringNear(r, r[0], WALT_SPOTS[w.spot]), far = pointing ? 0 : r[0] - WALT_X;
+    var diff = ((goal - w.s) % P + P) % P, pace = 62 * dt, before = ringAt(r, w.s), bx0 = before[0] - w.out;
     if (diff > P / 2) diff -= P;
-    var moving = Math.abs(diff) > 0.6, a = ringAt(r, w.s);
-    if (moving) w.s += (diff < 0 ? -1 : 1) * Math.min(Math.abs(diff), 62 * dt);
-    var p = ringAt(r, w.s), look = talking ? w.point : S.camera.position;
-    var face = moving && (p[0] !== a[0] || p[1] !== a[1]) ? Math.atan2(p[0] - a[0], p[1] - a[1]) : Math.atan2(look.x - p[0], look.z - p[1]);
-    var turn = ((face - w.g.rotation.y + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
-    w.g.position.set(p[0], 0, p[1]);
-    w.g.rotation.y += turn * Math.min(1, dt * 9);
+    if (talking && !pointing) { diff = 0; far = w.out; }                              // he stops where he is and turns to you
+    if (Math.abs(diff) > 0.6 && w.out > 0) w.out = Math.max(0, w.out - pace);       // back to the ring first
+    else if (Math.abs(diff) > 0.6) w.s += (diff < 0 ? -1 : 1) * Math.min(Math.abs(diff), pace);
+    else if (Math.abs(far - w.out) > 0.01) w.out += Math.max(-pace, Math.min(pace, far - w.out));
+    var p = ringAt(r, w.s), x = p[0] - w.out, z = p[1], moving = Math.hypot(x - bx0, z - before[1]) > 0.001;
+    if (!talking) waltMind(dt, !moving); else if (w.mode === 'dance' || w.mode === 'check' || w.mode === 'hear') { w.mode = 'work'; w.t = 4; }
+    var mode = talking ? (pointing ? 'point' : 'talk') : moving ? 'walk' : w.mode, cam = S.camera.position, toYou = Math.atan2(cam.x - x, cam.z - z), bench = -Math.PI / 2;
     w.phase += dt * 9;
-    var swing = moving ? Math.sin(w.phase) * 0.55 : 0, k = Math.min(1, dt * 7);
-    w.legL.rotation.x = swing; w.legR.rotation.x = -swing; w.armL.rotation.x = -swing * 0.7;
-    w.armR.rotation.x += ((talking && !moving ? -1.35 + Math.sin(w.phase * 0.5) * 0.06 : swing * 0.7) - w.armR.rotation.x) * k;
-    w.g.visible = !view.walk || Math.hypot(p[0] - feet.x, p[1] - feet.z) > 14;       // never fill the whole view with his overalls
+    var face, headYaw = 0, headNod = 0, lean = 0, sway = 0, hop = 0, k = Math.min(1, dt * 7);
+    var legL = 0, legR = 0, armL = 0, armR = 0;
+    if (moving) { face = Math.atan2(x - bx0, z - before[1]); var sw = Math.sin(w.phase) * 0.55; legL = sw; legR = -sw; armL = -sw * 0.7; armR = sw * 0.7; }
+    else if (mode === 'point') { face = Math.atan2(w.point.x - x, w.point.z - z); armR = -1.35 + Math.sin(w.phase * 0.5) * 0.06; }
+    else if (mode === 'talk') face = toYou;
+    else if (mode === 'dance') {
+      w.beat += dt * 2.3;
+      var bt = w.beat * Math.PI, step = Math.sin(bt);
+      face = toYou + 0.55 * Math.sin(w.beat * 0.5) + (w.beat > 8 && w.beat < 10 ? (w.beat - 8) * Math.PI : 0);   // one turn on the spot, part way through
+      hop = Math.abs(step) * 2.4; sway = 0.09 * step; headNod = 0.14 * Math.sin(2 * bt);
+      legL = -Math.max(0, step) * 0.75; legR = -Math.max(0, -step) * 0.75;
+      armL = -1.25 + 0.5 * step; armR = -1.25 - 0.5 * step;
+    } else {
+      var d = wrap(toYou - bench), look = mode === 'check' || mode === 'hear', body = look ? Math.max(-0.9, Math.min(0.9, d * 0.4)) : 0;
+      face = bench + body; lean = look ? 0.03 : 0.13;
+      headYaw = look ? Math.max(-1.45, Math.min(1.45, d - body)) : Math.sin(w.phase * 0.07) * 0.25;
+      headNod = look ? 0 : 0.22;
+      armL = -0.95; armR = look ? -0.5 : -1.0 + Math.sin(w.phase * 0.75) * 0.24 * (Math.sin(w.phase * 0.09) > -0.3 ? 1 : 0);   // a few turns of the wrench, then a look at it
+    }
+    w.g.position.set(x, hop, z);
+    w.g.rotation.y += wrap(face - w.g.rotation.y) * Math.min(1, dt * (mode === 'dance' ? 12 : 9));
+    w.g.rotation.x += (lean - w.g.rotation.x) * k; w.g.rotation.z += (sway - w.g.rotation.z) * Math.min(1, dt * 14);
+    w.head.rotation.y += (headYaw - w.head.rotation.y) * Math.min(1, dt * 6); w.head.rotation.x += (headNod - w.head.rotation.x) * k;
+    var kk = moving || mode === 'dance' ? 1 : k;
+    w.legL.rotation.x += (legL - w.legL.rotation.x) * kk; w.legR.rotation.x += (legR - w.legR.rotation.x) * kk;
+    w.armL.rotation.x += (armL - w.armL.rotation.x) * kk; w.armR.rotation.x += (armR - w.armR.rotation.x) * kk;
+    w.doing = mode;
+    w.g.visible = !view.walk || Math.hypot(x - feet.x, z - feet.z) > 14;             // never fill the whole view with his overalls
   }
 
   function init() {
