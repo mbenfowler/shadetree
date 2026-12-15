@@ -208,3 +208,10 @@ svg.bolts g.ro { cursor: default; }
 .drv-radio { display: flex; gap: 6px; align-items: center; justify-content: center; }
 .drv-radio span { min-width: 15em; }
 .drv-radio button, .v3d-tools button.mini { padding: 1px 7px; font-size: 11px; line-height: 1.5; }
+.drv-place { position: absolute; right: 12px; top: 64px; width: 380px; max-width: calc(100% - 24px); max-height: calc(100% - 150px); overflow: auto; }
+.drv-place .card { margin: 0; background: rgba(29, 34, 41, .95); }
+.drv-lot { padding: 10px 0; border-top: 1px solid var(--line); }
+.drv-lot .clue { margin: 4px 0 0; padding-left: 10px; border-left: 2px solid var(--accent, #f0a030); font-size: 13px; }
+.drv-lot .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.drv-lot .acts button { font-size: 12px; padding: 3px 8px; }
+.drv.over .drv-place { display: none; }

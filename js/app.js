@@ -561,7 +561,7 @@
       if (res.left || (res.symptoms || []).length) {
         state.symptoms = silent ? (res.symptoms || []).filter(function (s) { return s.part; }).map(function (s) { return Object.assign({ solved: false, told: false }, s); }) : [];
       }
-      state.drive = { runs: (state.drive.runs || 0) + (res.left ? 1 : 0), passed: state.drive.passed || !!res.passed, last: res.left ? (res.passed ? 'passed' : 'failed') : state.drive.last,
+      state.drive = { runs: (state.drive.runs || 0) + (res.left && !res.free ? 1 : 0), passed: state.drive.passed || !!res.passed, last: res.left && !res.free ? (res.passed ? 'passed' : 'failed') : state.drive.last,
         trail: state.drive.trail || !!res.trailDone };
       save();
       return { settled: settled };

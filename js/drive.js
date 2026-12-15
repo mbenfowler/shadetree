@@ -18,6 +18,50 @@ window.ShadetreeDrive = (function () {
   var HILL = { x: 25, z: 0, h: 6, s: 11 }, LEDGE = { x0: -22, x1: -10, z0: -12.5, z1: -3.5, h: 0.55 }, PATCH = { x0: -50, x1: 75, z0: -41, z1: 41 };
   var W = null, G = null;
 
+  // ---------- places beyond the test loop ----------
+  // Side roads: a list of points and a half width. Paved ones drive like the road, dirt ones like the trail.
+  var SPURS = [{ id: 'town', paved: true, w: 3.4, pts: [[90, 49], [90, 87]] }, { id: 'east', paved: true, w: 3.4, pts: [[169, 0], [213, 0]] },
+    { id: 'creek', paved: false, w: 3, pts: [[-40, -49], [-40, -64], [-36, -78], [-44, -96], [-40, -112], [-40, -125]] }];
+  var STORE = { x0: 76, x1: 104, z0: 86, z1: 110 }, YARD = { east: { x0: 212, x1: 262, z0: -24, z1: 24 }, creek: { x0: -66, x1: -14, z0: -162, z1: -124 } };
+  var CREEK = { x0: -135, x1: 65, z0: -72, z1: -64 };
+  var PLACES = [{ id: 'store', kind: 'store', zone: STORE, name: 'Parts counter' }, { id: 'east', kind: 'yard', zone: YARD.east, name: "Dusty's East Yard" }, { id: 'creek', kind: 'yard', zone: YARD.creek, name: "Dusty's Creek Yard" }];
+  var ROCKS = (function () {
+    var r = rng(55), list = [], i;
+    for (i = 0; i < 30; i++) { var z = -83 - r() * 24, k = (z + 78) / -18, px = z > -96 ? -36 - 8 * clamp(k, 0, 1) : -44 + 4 * clamp((z + 96) / -16, 0, 1); list.push({ x: px + (r() - 0.5) * 6.5, z: z, r: 0.7 + r() * 0.7, h: 0.14 + r() * 0.17 }); }
+    return list;
+  })();
+  function rockAt(x, z) {
+    if (z > -81 || z < -109) return 0;
+    var best = 0;
+    for (var i = 0; i < ROCKS.length; i++) { var k = ROCKS[i], d = Math.hypot(x - k.x, z - k.z) / k.r; if (d < 1) best = Math.max(best, k.h * (1 - d * d)); }
+    return best;
+  }
+  function spurAt(x, z) {                                      // 'paved' | 'dirt' | null
+    for (var j = 0; j < SPURS.length; j++) {
+      var s = SPURS[j];
+      for (var i = 0; i < s.pts.length - 1; i++) {
+        var ax = s.pts[i][0], az = s.pts[i][1], bx = s.pts[i + 1][0] - ax, bz = s.pts[i + 1][1] - az, t = clamp(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz), 0, 1);
+        if (Math.hypot(x - ax - bx * t, z - az - bz * t) < s.w) return s.paved ? 'paved' : 'dirt';
+      }
+    }
+    return null;
+  }
+  function placeAt(x, z) { for (var i = 0; i < PLACES.length; i++) if (inside(PLACES[i].zone, x, z)) return PLACES[i]; return null; }
+  // Dusty runs both yards, and is somehow always at the one you have just driven to.
+  var DUSTY = {
+    hello: ["Don't ask how I beat you here.", 'Mind the geese. They ain\'t mine, they just work here.', 'Everything\'s for sale but the hat.', 'You want a engine or you want a GOOD engine? Costs the same.',
+      'I knew you was coming. The knee told me.', 'Park anywhere. Not there.'],
+    look: ['Look all you want. Lookin\'s free. Touchin\'s a dollar. I\'m joking. Am I?', 'That one ran when it was parked. Parked hard.', 'She\'ll tell you her secrets if you ask nice.',
+      'My daddy sold that truck new. Twice.', 'Hm. Well. I wouldn\'t worry about that. I would, but I wouldn\'t.'],
+    seen: ['You already looked. It ain\'t changed.'],
+    haggleWin: ['Fine. FINE. You remind me of my sister. Take fifteen off.', 'Alright, but I\'m keeping the radiator cap. Sentimental.'],
+    haggleLose: ['Now you\'ve gone and insulted the truck. Price went up.', 'For that, it\'s ten percent more. The geese agree.'],
+    haggled: ['We done haggled. I got a memory like a steel trap. Rusty, but it shuts.'],
+    bought: ['Sold! No refunds, no returns, no eye contact.', 'She\'s yours. I\'ll have the boy pull it. I\'m the boy.', 'Pleasure. If it knocks, that\'s just it saying hello.'],
+    sold: ['That one\'s yours already. You forget quick.']
+  };
+  var CLERK = { hello: 'Parts counter. What do you need?', none: 'Nothing here under your name.', got: 'There you go. Sign here.', cb: 'Channel nineteen. Keep it clean.', have: 'You have one of those already.' };
+
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function inside(r, x, z, pad) { pad = pad || 0; return x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad; }
@@ -49,7 +93,7 @@ window.ShadetreeDrive = (function () {
     return LEDGE.h * clamp(k, 0, 1) * clamp(Math.min(z - LEDGE.z0, LEDGE.z1 - z), 0, 1);
   }
   function ground(x, z) {
-    if (!inside(PATCH, x, z)) return 0;
+    if (!inside(PATCH, x, z)) return rockAt(x, z) - (inside(CREEK, x, z) ? 0.38 * Math.sin(Math.PI * (z - CREEK.z0) / (CREEK.z1 - CREEK.z0)) : 0);
     var dx = x - HILL.x, dz = z - HILL.z;
     return HILL.h * Math.exp(-(dx * dx + dz * dz) / (2 * HILL.s * HILL.s)) + ledgeAt(x, z);
   }
@@ -65,7 +109,10 @@ window.ShadetreeDrive = (function () {
   // What the wheels are on: road | yard | trail | grass.
   function surface(x, z) {
     if (roadAt(x, z).d < HALF + 0.5) return 'road';
-    if (inside(LOT, x, z, 0.2) || inside(WAY, x, z, 0.4)) return 'yard';
+    if (inside(LOT, x, z, 0.2) || inside(WAY, x, z, 0.4) || placeAt(x, z)) return 'yard';
+    if (inside(CREEK, x, z)) return 'water';
+    var sp = spurAt(x, z);
+    if (sp) return sp === 'paved' ? 'road' : 'trail';
     return inside(PATCH, x, z) && (trailDist(x, z) < 3 || ledgeAt(x, z) > 0) ? 'trail' : 'grass';
   }
 
@@ -223,7 +270,8 @@ window.ShadetreeDrive = (function () {
     var r = rng(21), trunk = mat(0x4b3a2b), leaf = [mat(0x3f5a35), mat(0x4a6638), mat(0x36502f)], n = 0, i;
     while (n < 110) {
       var x = (r() - 0.5) * 520, z = (r() - 0.5) * 300;
-      if (roadAt(x, z).d < 10 || inside(LOT, x, z, 6) || inside(WAY, x, z, 8) || inside(PATCH, x, z, 2)) continue;
+      if (roadAt(x, z).d < 10 || inside(LOT, x, z, 6) || inside(WAY, x, z, 8) || inside(PATCH, x, z, 2) || inside(STORE, x, z, 5) || inside(YARD.east, x, z, 5) || inside(YARD.creek, x, z, 5) || inside(CREEK, x, z, 2) ||
+        (x > 80 && x < 100 && z > 45 && z < 90) || (x > 165 && x < 215 && Math.abs(z) < 9) || (x > -55 && x < -27 && z < -45 && z > -128)) continue;
       var h = 4 + r() * 5;
       cyl(sc, 0.25, h * 0.4, x, h * 0.2, z, trunk);
       world.rounds.push({ x: x, z: z, r: 0.3 });
@@ -334,12 +382,95 @@ window.ShadetreeDrive = (function () {
     });
   }
 
+  // A person made of boxes, about 1.75 m tall, facing +z until turned.
+  function person(sc, x, z, turn, look) {
+    var g = new THREE.Group();
+    box(g, 0.19, 0.8, 0.2, 0.12, 0.4, 0, look.legs); box(g, 0.19, 0.8, 0.2, -0.12, 0.4, 0, look.legs);
+    box(g, 0.2, 0.1, 0.3, 0.12, 0.05, 0.04, look.boots); box(g, 0.2, 0.1, 0.3, -0.12, 0.05, 0.04, look.boots);
+    box(g, 0.48, 0.62, 0.27, 0, 1.11, 0, look.body);
+    box(g, 0.13, 0.6, 0.14, 0.31, 1.1, 0, look.arms); box(g, 0.13, 0.6, 0.14, -0.31, 1.1, 0.12, look.arms).rotation.x = -0.5;
+    box(g, 0.28, 0.28, 0.27, 0, 1.58, 0, 0xd9a47a);
+    box(g, 0.27, look.beard || 0.16, 0.08, 0, 1.5 - (look.beard || 0.16) / 2 + 0.06, 0.13, 0xe2e2e2);
+    if (look.cap) { box(g, 0.31, 0.1, 0.3, 0, 1.76, 0, look.cap); box(g, 0.28, 0.03, 0.14, 0, 1.72, 0.2, look.cap); }
+    if (look.dome) { var d = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), mat(look.dome)); d.position.set(0, 1.7, 0); g.add(d); box(g, 0.5, 0.02, 0.5, 0, 1.71, 0, look.dome); }
+    g.position.set(x, 0, z); g.rotation.y = turn; sc.add(g);
+    return g;
+  }
+  function strip(sc, a, b, w, color, y) {
+    var dx = b[0] - a[0], dz = b[1] - a[1], m = new THREE.Mesh(new THREE.PlaneGeometry(2 * w, Math.hypot(dx, dz) + w), use(color));
+    m.rotation.x = -Math.PI / 2; m.rotation.z = Math.atan2(dx, dz); m.position.set((a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2); sc.add(m);
+  }
+  function signpost(sc, lines, x, z, turn) { cyl(sc, 0.05, 2.6, x, 1.3, z, 0x6f7479); board(sc, lines, 2.2, 0.9, '#f2e6c8', '#3a2a1c', x, 2.3, z, turn); board(sc, lines, 2.2, 0.9, '#f2e6c8', '#3a2a1c', x, 2.3, z, turn + Math.PI); }
+  function buildPlaces(sc, world) {
+    var r = rng(91), i;
+    SPURS.forEach(function (s) { for (var j = 0; j < s.pts.length - 1; j++) strip(sc, s.pts[j], s.pts[j + 1], s.w, s.paved ? 0x3d3f42 : 0x8a7350, s.paved ? 0.022 : 0.02); });
+    signpost(sc, ['PARTS', 'IN TOWN'], 84.5, 50.6, -Math.PI / 2);
+    signpost(sc, ["DUSTY'S", 'EAST YARD'], 171, -5.5, 0);
+    signpost(sc, ["DUSTY'S", 'CREEK YARD'], -34.5, -50.6, Math.PI / 2);
+    // town: one parts store and its lot
+    flat(sc, STORE.x1 - STORE.x0, STORE.z1 - STORE.z0, 90, (STORE.z0 + STORE.z1) / 2, 0x55575a, 0.024);
+    box(sc, 20, 4.2, 7, 90, 2.1, 106.5, 0xc9c2ae); box(sc, 20.6, 0.3, 7.6, 90, 4.3, 106.5, 0x7a2a1c);
+    box(sc, 2.2, 2.6, 0.1, 86, 1.3, 102.95, 0x2b2d31); box(sc, 6, 1.6, 0.1, 94, 1.8, 102.95, mat(0x9fc4d6, { transparent: true, opacity: 0.5 }));
+    board(sc, ['PARTS'], 7, 1.3, '#7a2a1c', '#f2e6c8', 90, 5.1, 102.9, Math.PI);
+    world.boxes.push({ x0: 80, x1: 100, z0: 103, z1: 110 });
+    [[79, 100], [101, 100]].forEach(function (p) { cyl(sc, 0.5, 1.1, p[0], 0.55, p[1], 0x2f5fa8); world.rounds.push({ x: p[0], z: p[1], r: 0.55 }); });
+    // the creek and its ford
+    flat(sc, CREEK.x1 - CREEK.x0, CREEK.z1 - CREEK.z0 + 3, (CREEK.x0 + CREEK.x1) / 2, (CREEK.z0 + CREEK.z1) / 2, 0x4c4a3c, 0.015);
+    flat(sc, CREEK.x1 - CREEK.x0, CREEK.z1 - CREEK.z0, (CREEK.x0 + CREEK.x1) / 2, (CREEK.z0 + CREEK.z1) / 2, mat(0x3f7896, { transparent: true, opacity: 0.78 }), 0.05);
+    ROCKS.forEach(function (k) { var m = new THREE.Mesh(new THREE.SphereGeometry(k.r, 7, 5), mat(r() < 0.5 ? 0x7d7a72 : 0x8f8b80)); m.scale.y = k.h / k.r; m.position.set(k.x, 0, k.z); m.rotation.y = r() * 3; sc.add(m); });
+    // the two yards
+    world.lots = {}; world.dusty = {};
+    Object.keys(YARD).forEach(function (id) {
+      var y = YARD[id], cx = (y.x0 + y.x1) / 2, cz = (y.z0 + y.z1) / 2, east = id === 'east', wire = mat(0x9aa0a6, { transparent: true, opacity: 0.3, side: THREE.DoubleSide });
+      flat(sc, y.x1 - y.x0, y.z1 - y.z0, cx, cz, 0x6c675e, 0.02);
+      // chain-link round three sides; the open side faces the way in
+      [[y.x0, y.z0, y.x1, y.z0, !east && false], [y.x0, y.z1, y.x1, y.z1, !east], [y.x1, y.z0, y.x1, y.z1, false], [y.x0, y.z0, y.x0, y.z1, east]].forEach(function (f, n) {
+        if ((east && n === 3) || (!east && n === 1)) return;
+        var len = Math.hypot(f[2] - f[0], f[3] - f[1]), m = box(sc, f[0] === f[2] ? 0.04 : len, 1.8, f[0] === f[2] ? len : 0.04, (f[0] + f[2]) / 2, 0.9, (f[1] + f[3]) / 2, wire);
+        world.boxes.push({ x0: Math.min(f[0], f[2]) - 0.1, x1: Math.max(f[0], f[2]) + 0.1, z0: Math.min(f[1], f[3]) - 0.1, z1: Math.max(f[1], f[3]) + 0.1 });
+      });
+      // the shack, the sign, and the man
+      var sx = east ? y.x0 + 5 : y.x0 + 6, sz = east ? y.z0 + 5 : y.z0 + 7;
+      box(sc, 3.4, 2.5, 3, sx, 1.25, sz, 0xa9a28f); box(sc, 4, 0.12, 3.6, sx, 2.6, sz, 0x6b4634).rotation.z = 0.08;
+      world.boxes.push({ x0: sx - 1.8, x1: sx + 1.8, z0: sz - 1.6, z1: sz + 1.6 });
+      board(sc, ["DUSTY'S"], 3, 0.7, '#2f5fa8', '#f2e6c8', sx, 3.1, sz + (east ? 0 : -1.6), east ? -Math.PI / 2 : Math.PI).position.x += east ? -1.75 : 0;
+      world.dusty[id] = person(sc, east ? sx + 3 : sx + 4, east ? sz + 5 : sz - 2.5, east ? -Math.PI / 2 : 0, { legs: 0xd98fa8, boots: 0xd8c23a, body: 0xd98fa8, arms: 0xd98fa8, beard: 0.5, dome: 0xb9bec6 });
+      // three trucks, hoods up, on blocks
+      world.lots[id] = [];
+      for (i = 0; i < 3; i++) {
+        var tx = east ? y.x0 + 22 + i * 10 : y.x0 + 22 + i * 11, tz = east ? (i - 1) * 13 : y.z1 - 22 - (i % 2) * 5, t = new THREE.Group(), paint = mat(0x888888), rust = 0x5c4033;
+        box(t, 1.9, 0.7, 5.2, 0, 0.95, 0, paint); box(t, 1.8, 0.75, 1.7, 0, 1.65, 0.2, paint); box(t, 1.7, 0.5, 1.5, 0, 1.7, 0.2, mat(0x9fc4d6, { transparent: true, opacity: 0.35 }));
+        box(t, 1.86, 0.06, 1.5, 0, 1.95, 2.0, paint).rotation.x = -0.9; box(t, 1.2, 0.5, 1.0, 0, 1.0, 1.9, 0x9a5a22);
+        [[0.95, 1.6], [-0.95, 1.6], [0.95, -1.7], [-0.95, -1.7]].forEach(function (w, n) { if (n === (i + 1) % 4) box(t, 0.4, 0.5, 0.4, w[0] * 0.8, 0.25, w[1], rust); else cyl(t, 0.4, 0.28, w[0], 0.4, w[1], 0x17181a, null, 12).rotation.z = Math.PI / 2; });
+        t.position.set(tx, 0, tz); t.rotation.y = (r() - 0.5) * 0.7 + (east ? Math.PI / 2 : 0); sc.add(t);
+        world.rounds.push({ x: tx, z: tz, r: 2.3 });
+        world.lots[id].push({ group: t, paint: paint, x: tx, z: tz });
+      }
+      for (i = 0; i < 14; i++) {                                // the rest of the stock
+        var jx = y.x0 + 3 + r() * (y.x1 - y.x0 - 6), jz = y.z0 + 3 + r() * (y.z1 - y.z0 - 6);
+        if (world.lots[id].some(function (l) { return Math.hypot(l.x - jx, l.z - jz) < 5; }) || Math.hypot(jx - sx, jz - sz) < 7 || (east ? jx < y.x0 + 14 && Math.abs(jz) < 8 : jz > y.z1 - 12 && Math.abs(jx + 40) < 8)) continue;
+        if (i % 3 === 0) { cyl(sc, 0.42, 0.9, jx, 0.45, jz, 0x17181a, null, 12); world.rounds.push({ x: jx, z: jz, r: 0.5 }); }
+        else { var s1 = 0.8 + r() * 1.4; box(sc, s1, 0.5 + r() * 0.9, 0.8 + r() * 1.2, jx, 0.4, jz, [0x5c4033, 0x6f7479, 0x7a4a2c, 0x4c5a66][i % 4]).rotation.y = r() * 3; world.rounds.push({ x: jx, z: jz, r: s1 * 0.6 }); }
+      }
+    });
+    // Walt, seeing you off
+    person(sc, DOOR.x1 + 0.9, GAR.z0 - 0.9, Math.PI + 0.4, { legs: 0x45566b, boots: 0x2a2420, body: 0x45566b, arms: 0x8a4a3a, cap: 0xb3261e });
+    // headlights: they only do anything after dark
+    var lamps = [0.5, -0.5].map(function (x) {
+      var l = new THREE.SpotLight(0xfff1cf, 0, 46, 0.5, 0.45, 1.2), aim = new THREE.Object3D();
+      l.position.set(x, 0.98, 1.7); aim.position.set(x * 1.6, 0.1, 16); world.car.body.add(l); world.car.body.add(aim); l.target = aim;
+      return l;
+    });
+    world.lamps = lamps;
+  }
+
   function build() {
     var sc = new THREE.Scene(), world = { boxes: [], rounds: [] }, i;
     sc.background = new THREE.Color(0x9fb0bd);
     sc.fog = new THREE.Fog(0x9fb0bd, 140, 520);
-    sc.add(new THREE.HemisphereLight(0xdfe8ee, 0x5a5648, 0.95));
+    var hemi = new THREE.HemisphereLight(0xdfe8ee, 0x5a5648, 0.95); sc.add(hemi);
     var sun = new THREE.DirectionalLight(0xfff2dc, 0.75); sun.position.set(-60, 120, 40); sc.add(sun);
+    world.hemi = hemi; world.sun = sun;
     flat(sc, 1400, 1400, 0, 0, 0x5f6c47, 0);
     buildRoad(sc);
     buildTrail(sc);
@@ -347,6 +478,7 @@ window.ShadetreeDrive = (function () {
     world.shell = buildYard(sc, world);
     world.cones = buildCones(sc);
     world.car = buildCar(sc);
+    buildPlaces(sc, world);
     world.puffs = []; world.pools = [];
     for (i = 0; i < 44; i++) {
       var p = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
@@ -456,18 +588,21 @@ window.ShadetreeDrive = (function () {
       '<div><span class="k">Coolant &deg;F</span><span class="v" data-g="temp">0</span></div>' +
       '<div class="lamps"><span class="lamp" data-g="cel">CHECK ENGINE</span><span class="lamp" data-g="oillamp">OIL</span><span class="lamp" data-g="lowlamp">4-LO</span></div></div>' +
       '<p class="drv-status" data-g="status" role="status"></p><p class="drv-radio"><button type="button" data-d="radioprev" aria-label="Previous station">&#9664;</button><span data-g="radio"></span><button type="button" data-d="radionext" aria-label="Next station">&#9654;</button><button type="button" data-d="radiotoggle">On / off</button></p></div>' +
-      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake &middot; L low range &middot; I ignition &middot; H horn &middot; R radio &middot; C camera &middot; B back on the road &middot; Esc end</div>' +
-      '<div class="drv-result"></div></div>';
+      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake &middot; L low range &middot; I ignition &middot; H horn &middot; R radio &middot; N night &middot; C camera &middot; B back on the road &middot; Esc end</div>' +
+      '<div class="drv-place"></div><div class="drv-result"></div></div>';
     host.querySelector('.drv-canvas').appendChild(W.renderer.domElement);
     G.el = {};
     ['mph', 'rpm', 'gear', 'oil', 'temp', 'cel', 'oillamp', 'lowlamp', 'status', 'radio'].forEach(function (k) { G.el[k] = host.querySelector('[data-g=' + k + ']'); });
     host.onclick = onClick;
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey); window.addEventListener('resize', resize);
+    G.free = !!o.free; G.dark = 0; G.night = false; G.place = null; G.placeShut = null; G.placeSay = ''; G.wetUntil = 0; G.rockT = 0; G.been = {};
+    if (G.free) G.stage = 9;                                   // no test: none of the stages apply
+    if (o.world) Object.keys(W.lots).forEach(function (id) { o.world.yard(id).lots.forEach(function (l) { W.lots[id][l.lot].paint.color.setHex(l.hex); }); });
     G.snd = o.sound ? startSound() : null;
     if (RADIO) RADIO.place('car', carPower());
     resize();
     placeCamera(1);
-    tell(line('brief'));
+    tell(G.free ? 'No test today. Parts counter is in town, and Dusty has two yards out past the loop. Bring it back in one piece.' : line('brief'));
     showTasks();
     G.raf = requestAnimationFrame(frame);
   }
@@ -506,6 +641,40 @@ window.ShadetreeDrive = (function () {
     if (what === 'toggle') RADIO.toggle(); else RADIO.step(what === 'prev' ? -1 : 1);
   }
 
+  function lightsWork() { return G.o.lights !== false && carPower(); }
+  function pickLine(list) { return list[Math.floor(Math.random() * list.length)]; }
+  function dustySays(kind) { G.placeSay = pickLine(DUSTY[kind] || DUSTY.hello); if (RADIO && RADIO.speak) RADIO.speak('dusty', Math.min(4, 0.8 + G.placeSay.length / 22)); }
+  // The card that comes up when you stop at the parts counter or in one of the yards.
+  function showPlace() {
+    var el = G.host.querySelector('.drv-place'), p = PLACES.filter(function (x) { return x.id === G.place; })[0], Wd = G.o.world;
+    if (!p || !Wd) { el.innerHTML = ''; return; }
+    var m = Wd.money(), html = '<div class="card"><h2 class="v3d-name">' + esc(p.name) + '</h2><p class="sub">$' + m.spent + ' spent of a $' + m.budget + ' budget</p>';
+    if (p.kind === 'store') {
+      var s = Wd.store();
+      html += '<p><strong>Counter</strong> ' + esc(G.placeSay) + '</p>' +
+        '<div class="v3d-row"><span class="g">Ordered parts waiting<br><span class="sub">' + s.ordered + ' line' + (s.ordered === 1 ? '' : 's') + ' marked Ordered on the Parts tab</span></span><button type="button" data-d="place:pickup"' + (s.ordered ? '' : ' disabled') + '>Collect</button></div>' +
+        '<div class="v3d-row"><span class="g">CB radio<br><span class="sub">Talk to other drivers who have one. $' + s.cbPrice + '</span></span>' + (s.cb ? '<span class="badge done">fitted</span>' : '<button type="button" data-d="place:cb">Buy</button>') + '</div>';
+    } else {
+      var y = Wd.yard(p.id);
+      html += '<p><strong>Dusty</strong> ' + esc(G.placeSay) + '</p>' + y.lots.map(function (l) {
+        var looks = Object.keys(y.checks).filter(function (c) { return !l.seen.some(function (x) { return x.check === c; }); });
+        return '<div class="drv-lot"><strong>The ' + esc(l.colour) + ' ' + l.year + ' ' + esc(l.truck) + '</strong><br><span class="sub">' + l.miles.toLocaleString() + ' miles showing &middot; engine $' + l.price + (l.haggled ? ' after haggling' : '') + '</span>' +
+          l.seen.map(function (x) { return '<div class="clue">' + esc(y.checks[x.check].label) + ': ' + esc(x.text) + '</div>'; }).join('') +
+          (l.sold ? '<div><span class="badge done">yours</span></div>' : '<div class="acts">' + looks.map(function (c) { return '<button type="button" data-d="place:' + c + ':' + l.lot + '">' + esc(y.checks[c].label) + ' (' + y.checks[c].minutes + ' min)</button>'; }).join('') +
+            (l.haggled ? '' : '<button type="button" data-d="place:haggle:' + l.lot + '">Haggle</button>') + '<button type="button" class="primary" data-d="place:buy:' + l.lot + '">Buy it</button></div>') + '</div>';
+      }).join('');
+    }
+    el.innerHTML = html + '<div class="actions"><button type="button" data-d="place:leave">Drive on</button></div></div>';
+  }
+  function placeAct(what, lot) {
+    var p = PLACES.filter(function (x) { return x.id === G.place; })[0], Wd = G.o.world;
+    if (!p || !Wd) return;
+    if (what === 'leave') { G.placeShut = G.place; G.place = null; showPlace(); return; }
+    if (p.kind === 'store') { var n = Wd.storeDo(what).n; G.placeSay = what === 'cb' ? (n ? CLERK.cb : CLERK.have) : n ? CLERK.got : CLERK.none; }
+    else { var res = Wd.yardDo(p.id, Number(lot), what); dustySays(res.kind); }
+    showPlace();
+  }
+
   function onKey(e) {
     if (!G || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;
     var key = e.key.length === 1 ? e.key.toLowerCase() : e.key, name = KEYS[key], down = e.type === 'keydown';
@@ -517,6 +686,7 @@ window.ShadetreeDrive = (function () {
     else if (key === 'b') recover();
     else if (key === 'r') radioKey('toggle');
     else if (key === 'l') lowRange();
+    else if (key === 'n' && !G.over) { G.night = !G.night; status(G.night ? (lightsWork() ? 'Night. Headlights on.' : 'Night, and no headlights: they are wired to nothing.') : 'Day.', G.night && !lightsWork() ? 'warn' : ''); }
     else if (key === 't') radioKey('next');
   }
   function onClick(e) {
@@ -524,6 +694,7 @@ window.ShadetreeDrive = (function () {
     if (!el) return;
     var act = el.getAttribute('data-d');
     if (act === 'end') { if (!G.over) finish('ended'); }
+    else if (/^place:/.test(act)) { var pa = act.split(':'); placeAct(pa[1], pa[2]); el.blur(); }
     else if (/^radio/.test(act)) { radioKey(act.slice(5)); el.blur(); }   // blur, or Space would press the button instead of the handbrake
     else if (act === 'why') { G.showWhy = true; if (G.o.onReveal) G.o.onReveal(); showResult(); }
     else if (act === 'back') { var o = G.o; stop(); if (o.onClose) o.onClose(); }
@@ -537,7 +708,10 @@ window.ShadetreeDrive = (function () {
       if (G.jam) incident(has('engineshift') && G.inc.engineshift ? 'engineshift' : 'stuck', 'caught');
       G.eng = 'off'; G.jam = false;
       if (!G.status || G.status.cls !== 'warn') status('Ignition off.', '');
-    } else if (G.eng === 'off') { G.eng = 'crank'; G.crank = 0; }
+    } else if (G.eng === 'off') {
+      if (G.t < G.wetUntil) { status('Still wet. Give it a moment.', 'warn'); return; }
+      G.eng = 'crank'; G.crank = 0;
+    }
   }
   // The transfer case lever: only at a standstill, the way the real one wants it.
   function lowRange() {
@@ -548,6 +722,7 @@ window.ShadetreeDrive = (function () {
   }
   function recover() {
     if (G.over || G.stage === 0) return;
+    G.place = null;
     var r = roadAt(G.x, G.z), p = pathAt(clamp(r.s, 0, 2 * L + 2 * Math.PI * RAD - 0.01));
     G.x = p.x; G.z = p.z; G.h = p.h; G.v = 0; G.steer = 0; G.off++;
     status('Pushed back onto the road.', '');
@@ -577,7 +752,7 @@ window.ShadetreeDrive = (function () {
 
     // the ground under the axles
     var f = fwd(), hf = ground(G.x + f.x * 1.22, G.z + f.z * 1.22), hr = ground(G.x - f.x * 1.22, G.z - f.z * 1.22);
-    var slope = (hf - hr) / 2.44, surf = surface(G.x, G.z), dirt = surf === 'trail' || surf === 'grass';
+    var slope = (hf - hr) / 2.44, surf = surface(G.x, G.z), dirt = surf === 'trail' || surf === 'grass' || surf === 'water';
     G.slope = slope; G.y = (hf + hr) / 2; G.surf = surf;
     G.tilt = (ground(G.x + f.z * 0.8, G.z - f.x * 0.8) - ground(G.x - f.z * 0.8, G.z + f.x * 0.8)) / 1.6;
 
@@ -616,7 +791,7 @@ window.ShadetreeDrive = (function () {
     if (running && !G.drive && thr > 0.3 && acc('nomove', true) > 1.5) incident(has('nomove') ? 'nomove' : G.order[G.order.length - 1] || 'nomove', 'note');
     a -= 9.81 * slope;
     G.v += a * dt;
-    var res = 0.22 + 0.0008 * G.v * G.v + (surf === 'grass' ? 2.4 : surf === 'trail' ? 0.5 : 0) + (running && G.drive ? (G.low ? 1.6 : 0.5) * (1 - thr) : 0) +
+    var res = 0.22 + 0.0008 * G.v * G.v + (surf === 'grass' ? 2.4 : surf === 'water' ? 3.4 : surf === 'trail' ? 0.5 : 0) + (running && G.drive ? (G.low ? 1.6 : 0.5) * (1 - thr) : 0) +
       brake * 9.5 + (G.dragging ? 2.5 : 0) + (G.eng === 'dead' ? 1.2 : 0);
     if (Math.abs(G.v) <= res * dt) { if (Math.abs(a) <= res) G.v = 0; } else G.v -= Math.sign(G.v) * res * dt;
     if (G.dir < 0) G.v = Math.max(G.v, -5.5);
@@ -656,10 +831,34 @@ window.ShadetreeDrive = (function () {
     // where it is
     var r = roadAt(G.x, G.z), onRoad = r.d < HALF + 0.5, yard = surf === 'yard';
     G.onSurface = surf !== 'grass';
-    if (G.wasOn && !G.onSurface && G.stage > 0) { G.off++; status('Off the road.', 'warn'); }
+    if (G.wasOn && !G.onSurface && G.stage > 0 && !G.free) { G.off++; status('Off the road.', 'warn'); }
     G.wasOn = G.onSurface;
     if (G.z < 60) G.left = true;
     var tk = G.tasks, mph = speed * MPH;
+    // water and rocks
+    if (surf === 'water') {
+      if (speed > 1.5 && Math.random() < dt * 20) puff(G.x + (Math.random() - 0.5) * 1.6, G.y + 0.5, G.z + (Math.random() - 0.5) * 2, 0xdfeaf0, 0.5, 2.2, 0.6);
+      if (mph > 14 && G.eng === 'on') { G.eng = 'off'; G.wetUntil = G.t + 4; status('Too fast into the water. It drowned the ignition. Let it sit, then press I.', 'bad'); once('wet', function () { tell('Walking pace through water. Always.'); }); }
+    }
+    if (rockAt(G.x + Math.sin(G.h) * 1.2, G.z + Math.cos(G.h) * 1.2) > 0.1) {
+      G.jolt = Math.max(G.jolt || 0, Math.min(1, speed / 5));
+      if (mph > 9 && G.t > G.rockT) { G.rockT = G.t + 1.5; crash('under', mph); status('That was a rock. Crawl through these.', 'warn'); }
+    }
+    // stopping somewhere with a counter
+    var here = placeAt(G.x, G.z);
+    if (here) G.been[here.id] = true;
+    if (!here) G.placeShut = null;
+    if (G.o.world) {
+      if (here && speed < 0.6 && !G.place && G.placeShut !== here.id) {
+        G.place = here.id;
+        if (here.kind === 'yard') dustySays('hello'); else G.placeSay = CLERK.hello;
+        showPlace();
+      } else if (G.place && (!here || speed > 2)) { G.place = null; showPlace(); }
+    }
+    if (G.free && G.left && inside(GAR, G.x, G.z)) {
+      G.homeT = speed < 0.25 ? G.homeT + dt : 0;
+      if (G.homeT > 0.5) { finish('home'); return; }
+    }
     if (G.stage === 0 && onRoad) { G.stage = 1; tk.out = G.hits ? 'fail' : 'pass'; }
     else if (G.stage === 1 && r.seg === 'east') { G.stage = 2; if (tk.stop === 'todo') tk.stop = 'fail'; if (tk.speed === 'todo') tk.speed = 'fail'; }
     else if (G.stage === 2 && r.seg === 'far' && onRoad) G.stage = 3;
@@ -684,7 +883,7 @@ window.ShadetreeDrive = (function () {
     }
     // the trail: optional, and it has its own rules
     var tr = G.trail, nfx = G.x + Math.sin(G.h) * 1.22;
-    if (surf === 'trail') once('trail', function () { tell(line('trail')); });
+    if (surf === 'trail' && inside(PATCH, G.x, G.z)) once('trail', function () { tell(line('trail')); });
     if (tr.summit === 'todo' && Math.hypot(G.x - HILL.x, G.z - HILL.z) < 4.5) { tr.summit = 'pass'; status('Top of the hill.', ''); }
     if (G.z > LEDGE.z0 && G.z < LEDGE.z1 && G.v > 0 && pfx > LEDGE.x1 - 0.4 && nfx <= LEDGE.x1 - 0.4) {   // the front wheels meet the rock face
       S.hv += Math.min(3, speed); G.jolt = Math.min(1, speed / 4);
@@ -792,27 +991,29 @@ window.ShadetreeDrive = (function () {
     var trail = TRAILTASKS.map(function (t) { return { id: t[0], label: t[1], state: G.trail[t[0]] }; });
     var passed = tasks.every(function (t) { return t.state === 'pass'; }) && !broke.length;
     var fresh = G.fresh.map(function (id) { return { id: id, name: D.drive.damage[id].name, level: G.dmg[id].level, cosmetic: !!D.drive.damage[id].cosmetic }; });
-    G.result = { why: why, passed: passed, started: G.started, left: G.left, tasks: tasks, trail: trail, trailDone: trail.every(function (t) { return t.state === 'pass'; }),
+    if (G.free) passed = false;
+    G.result = { free: G.free, been: G.been, why: why, passed: passed, started: G.started, left: G.left, tasks: tasks, trail: trail, trailDone: trail.every(function (t) { return t.state === 'pass'; }),
       incidents: list, hits: G.hits, cones: G.cones, off: G.off, towed: towed, minutes: minutes, cost: 0, seconds: Math.round(G.t),
       damage: G.dmg, fresh: fresh, heat: G.plan.cfg === 'v8' && G.hot && G.moved > 300,
       // what the driver noticed, for working out the cause back in the garage
       symptoms: list.filter(function (i) { return i.cause; }).map(function (i) { return { effect: i.effect, symptom: i.symptom, cause: i.cause, part: i.part, known: i.known }; }) };
     G.say = null;
-    tell(passed ? line('pass') : towed ? line('tow') : G.left ? line('fail') : null);
+    tell(passed ? line('pass') : towed ? line('tow') : G.left && !G.free ? line('fail') : null);
     if (G.o.onDone) G.o.onDone(G.result);
     showResult();
   }
 
   function showResult() {
     var r = G.result, el = G.host.querySelector('.drv-result'), hide = G.plan.silent && !G.showWhy;
-    var title = r.passed ? 'Passed the driving test' : !r.left ? 'It never left the garage' : r.incidents.some(function (i) { return i.kind === 'broke'; }) ? 'It did not make it home' : 'Not a pass';
+    var title = r.free ? (r.towed ? 'Towed home' : 'Back from a drive') : r.passed ? 'Passed the driving test' : !r.left ? 'It never left the garage' : r.incidents.some(function (i) { return i.kind === 'broke'; }) ? 'It did not make it home' : 'Not a pass';
     var html = '<div class="card v3d-report"><h2 class="v3d-name">' + title + '</h2>';
     function rows(list) {
       return list.map(function (t) {
         return '<div class="v3d-row"><span class="badge ' + (t.state === 'pass' ? 'done' : t.state === 'fail' ? 'error' : 'locked') + '">' + (t.state === 'todo' ? 'not done' : t.state) + '</span><span class="g">' + esc(t.label) + '</span></div>';
       }).join('');
     }
-    if (r.left) {
+    if (r.left && r.free) html += '<p>' + (Object.keys(r.been).length ? 'Stopped at: ' + PLACES.filter(function (p) { return r.been[p.id]; }).map(function (p) { return esc(p.name); }).join(', ') + '.' : 'No stops.') + '</p>';
+    if (r.left && !r.free) {
       html += rows(r.tasks);
       if (r.trail.some(function (t) { return t.state !== 'todo'; })) html += '<h3>Trail</h3>' + rows(r.trail);
       if (r.hits || r.cones || r.off) html += '<p class="sub">Hit something ' + r.hits + ' time' + (r.hits === 1 ? '' : 's') + ' &middot; cones flattened ' + r.cones + ' &middot; off the road ' + r.off + ' time' + (r.off === 1 ? '' : 's') + '</p>';
@@ -869,6 +1070,16 @@ window.ShadetreeDrive = (function () {
     c.P.wheel.rotation.z = -G.steer * 5;
     c.hood.rotation.x += ((G.inc.hoodup ? -1.25 : c.kink || 0) - c.hood.rotation.x) * Math.min(1, dt * 6);
     c.P.brake.forEach(function (b) { b.material.color.setHex(G.braking ? 0xff2a1a : 0x5a0d0a); });
+    G.dark += ((G.night ? 1 : 0) - G.dark) * Math.min(1, dt * 1.5);
+    if (G.dark !== W.darkShown) {
+      W.darkShown = G.dark;
+      var sky = new THREE.Color(0x9fb0bd).lerp(new THREE.Color(0x0a0d14), G.dark);
+      W.scene.background.copy(sky); W.scene.fog.color.copy(sky);
+      W.hemi.intensity = 0.95 - 0.8 * G.dark; W.sun.intensity = 0.75 - 0.7 * G.dark;
+    }
+    var beam = G.dark * (lightsWork() ? 1 : 0);
+    W.lamps.forEach(function (l) { l.intensity = 2.4 * beam; });
+    c.P.lightL.material.color.setHex(G.night && !lightsWork() ? 0x55514a : 0xf5ecc8); c.P.lightR.material.color.copy(c.P.lightL.material.color);
     var yard = placeCamera(1 - Math.exp(-dt * 10));
     W.shell.forEach(function (m, i) { var o = 1 - yard * (i >= 8 ? 0.92 : 0.6); m.opacity = o; m.depthWrite = o > 0.95; });
     // smoke, steam, dust and what it leaves on the ground
@@ -897,6 +1108,18 @@ window.ShadetreeDrive = (function () {
 
   function showTasks() {
     var el = G.host.querySelector('.drv-tasks');
+    if (G.free) {
+      var fk = 'free' + Object.keys(G.been).join();
+      if (G.taskKey === fk) return;
+      G.taskKey = fk;
+      function seen(id) { return '<span class="badge ' + (G.been[id] ? 'done">been' : 'locked">go') + '</span> '; }
+      el.innerHTML = '<h2 class="v3d-name">Out for a drive</h2>' +
+        '<div class="drv-task">' + seen('store') + 'Parts counter in town: left off the first straight, at the PARTS sign</div>' +
+        '<div class="drv-task">' + seen('east') + "Dusty's East Yard: straight on where the first bend turns</div>" +
+        '<div class="drv-task">' + seen('creek') + "Dusty's Creek Yard: left off the back straight, through the creek and over the rocks</div>" +
+        '<p class="sub">Stop at one to do business. Back into the garage and stop to finish. N turns day to night.</p>';
+      return;
+    }
     var key = TASKS.map(function (t) { return G.tasks[t[0]]; }).join() + TRAILTASKS.map(function (t) { return G.trail[t[0]]; }).join() + G.hits + G.off + !!G.said.trail;
     if (G.taskKey === key) return;
     G.taskKey = key;
@@ -979,7 +1202,8 @@ window.ShadetreeDrive = (function () {
 
   return { start: begin, stop: stop, active: function () { return !!G; },
     // for tests: read the drive, press keys, and run time forward without waiting for frames
-    _state: function () { return G; }, _keys: function (k) { if (G) G.keys = k; },
+    _state: function () { return G; }, _w: function () { return W; }, _keys: function (k) { if (G) G.keys = k; },
     _run: function (seconds, dt, blind) { dt = dt || 1 / 60; for (var t = 0; G && !G.over && t < seconds; t += dt) step(dt); if (G && !blind) { draw(dt); hud(); } },
+    _places: { PLACES: PLACES, YARD: YARD, STORE: STORE, CREEK: CREEK, ROCKS: ROCKS, rockAt: rockAt, spurAt: spurAt },
     _road: { pathAt: pathAt, roadAt: roadAt, ground: ground, surface: surface, L: L, RAD: RAD, STOP: STOP, START: START, GAR: GAR, WAY: WAY, TRAIL: TRAIL, HILL: HILL, LEDGE: LEDGE } };
 })();

@@ -1138,9 +1138,11 @@ window.ShadetreeView = (function () {
     if (last) html += '<p><strong>' + name + '</strong> ' + esc(last) + '</p>';
     return html + '<div class="actions">' + (quiet ? '<button type="button" data-v="driveask">Ask ' + name + '</button>' : '') +
       (p.blocked ? '' : '<button type="button" class="primary" data-v="drivego">' + (!quiet && (p.items.length || p.unsure.length) ? 'Drive it anyway' : 'Drive it') + '</button>') +
-      '<button type="button" data-v="driveback">Back to the garage</button></div></div>';
+      (p.blocked ? '' : '<button type="button" data-v="drivefree">Just go for a drive</button>') +
+      '<button type="button" data-v="driveback">Back to the garage</button></div>' +
+      '<p class="sub">The test is the loop and back. Just driving has no test: there is a parts counter in town and two junkyards out there.</p></div>';
   }
-  function startDrive(snap) {
+  function startDrive(snap, free) {
     var el = host.querySelector('.v3d-drive');
     if (!window.ShadetreeDrive || !el) return;
     var plan = E.driveCheck(snap.ctx, D, snap.st, Math.random);
@@ -1150,6 +1152,8 @@ window.ShadetreeView = (function () {
     var after = { settled: 0 };
     window.ShadetreeDrive.start(el, { plan: plan, ctx: snap.ctx, sound: view.sound, damage: snap.st.damage || {},
       radio: !plan.items.some(function (i) { return i.id === 'battery'; }),   // the set in the dash needs the battery
+      lights: !plan.items.some(function (i) { return ['battery', 'grounds', 'gnd-old', 'paint', 'feeds'].indexOf(i.id) !== -1; }),   // headlights need power and a ground
+      free: !!free, world: api.world,
       partFor: function (name) { return E.damagePart(name, plan.cfg, snap.ctx); },
       onDone: function (res) { after = api.driveDone(res, plan.silent) || after; },
       onReveal: function () { api.revealSymptoms(); },
@@ -1382,6 +1386,7 @@ window.ShadetreeView = (function () {
     else if ((act === 'radioprev' || act === 'radionext') && RADIO) RADIO.step(act === 'radioprev' ? -1 : 1);
     else if (act === 'driveback') view.predrive = null;
     else if (act === 'drivego') { startDrive(snap); return; }
+    else if (act === 'drivefree') { startDrive(snap, true); return; }
     else if (act === 'closereport') view.report = null;
     else if (act === 'reset') { view.pulled = {}; view.hidden = {}; view.explode = 0; delete view.cams[view.scene]; applyCamera(); if (view.walk) { feet.x = 118; feet.z = 46; feet.yaw = Math.PI / 2 + 0.4; feet.pitch = -0.1; feet.stance = 'stand'; feet.placed = false; } }
     else if (act === 'goto') { view.predrive = null; api.gotoStep(id); return; }

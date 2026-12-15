@@ -65,7 +65,24 @@ Socket sizes, seized bolts, symptoms, minutes and dollar figures are game drafts
 - **Mock-up** is a view of its own. Move and tilt the engine with the buttons or the arrow keys and Q/E until every clearance is good, then tack the brackets. A bad position can be tacked above the strict mentor level, and is reported later. The clearance numbers are an invented model with real trade-offs, in `data/model.js`.
 - **Scorecard** tab: 100 minus points for time over par, wasted money, repairs, mishaps and faults left in finished steps. Par times and penalties are game values in `js/engine.js`.
 
+## Out in the world
+
+**Go driving** now offers two things: the driving test, or **Just go for a drive**. A drive has no test. Back into the garage and stop to finish.
+
+- **The parts counter in town** (left off the first straight, at the PARTS sign). Stop in the lot. Collect anything marked Ordered on the Parts tab, and buy a CB radio.
+- **Dusty's East Yard** (straight on where the first bend turns) and **Dusty's Creek Yard** (left off the back straight). Three trucks in each. Every engine has a condition nobody will tell you: good, worn out, seized, blown head gasket, or a bearing on its way out. Four checks give clues and cost shop time. Some faults hide from some checks. Haggle once per truck; it can go either way. The creek yard is cheaper and always has one good engine, and you have to get there.
+- **The creek**: walking pace, or it drowns the ignition. **The rocks**: crawl, or they find the tie rods and the oil pan.
+- **N** turns day to night. The headlights only work if the battery, grounds and feeds are connected.
+
+A bad junkyard engine says nothing before the drive. It shows up on the road, and it stays until you strip and rebuild it (an action on the engine, $1,400 and eight hours).
+
+## Money and parts
+
+The Garage tab has a budget. Going over it costs points. Buying an engine or the radio is not held against the score; a rebuild is. Parts marked Ordered arrive after four hours of shop time, or at once if you collect them in town. Tick "A step only counts as done when its parts are in hand" to make that matter; it is off unless you turn it on.
+
 ## The shop and the radio
+
+**On foot.** The Vehicle tab has Overview and On foot. On foot: W A S D to walk, drag to look, C to crouch, X for the creeper. You can only work on what you can reach, the Jeep is in the way unless you are on the creeper, and you cannot stand up underneath it. The tools lie on the bench: click one to pick it up. Walt walks round to whatever he is talking about and points at it.
 
 The Vehicle tab is the inside of the same patched lean-to the driving test starts from: tin walls, the workbench across the back, one bulb. Walls are drawn on the inside only, so the camera can stand outside and look in.
 
