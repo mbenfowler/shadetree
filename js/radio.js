@@ -515,14 +515,22 @@
     place: function (where, hasPower) { state.place = where === 'car' ? 'car' : 'shop'; if (state.place === 'shop') Radio.reception(0.2); power = where === 'car' ? hasPower !== false : true; sync(); },
     power: function (on) { on = !!on; if (on !== power) { power = on; sync(); } },
     // Somebody in the room says something, wordlessly: 'walt' or 'dusty', for about that many seconds. A new line cuts off the last.
-    speak: function (who, seconds) {
+    // the click and hiss of a CB keying up
+    squelch: function () {
+      if (!context() || state.volume <= 0 || ac.state !== 'running') return;
+      var s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(), T = ac.currentTime;
+      s.buffer = noiseBuffer(ac); f.type = 'bandpass'; f.frequency.value = 2200; f.Q.value = 0.6; g.gain.setValueAtTime(0.22, T); g.gain.exponentialRampToValueAtTime(0.001, T + 0.16);
+      s.connect(f); f.connect(g); g.connect(master); s.start(T); s.stop(T + 0.2);
+    },
+    speak: function (who, seconds, pitch) {
       if (!context() || state.volume <= 0) return;
       if (ac.state !== 'running') { try { ac.resume(); } catch (err) { /* needs a click first */ } return; }
       if (speech) { try { speech.g.gain.setTargetAtTime(0, ac.currentTime, 0.02); } catch (err) { /* gone */ } }
       var g = ac.createGain(), tone = ac.createBiquadFilter(), ev = [], T = ac.currentTime + 0.05, old = who === 'dusty';
-      tone.type = 'lowpass'; tone.frequency.value = 3400; tone.connect(g); g.gain.value = 0.8; g.connect(master);
+      if (who === 'cb') { tone.type = 'bandpass'; tone.frequency.value = 1500; tone.Q.value = 0.8; } else { tone.type = 'lowpass'; tone.frequency.value = 3400; }
+      tone.connect(g); g.gain.value = 0.8; g.connect(master);
       var p = player(ac, tone, 'talk'), me = speech = { g: g, p: p };
-      mumble(rng(Math.floor(Date.now() % 1e9)), ev, old ? 'singer' : 'host', 0, seconds, old ? 158 : 98, old ? 1.3 : 1.02);
+      mumble(rng(Math.floor(Date.now() % 1e9)), ev, old ? 'singer' : 'host', 0, seconds, pitch || (old ? 158 : 98), old ? 1.3 : who === 'cb' ? 1.15 : 1.02);
       ev.forEach(function (e) { p.play(e, T + e.t); });
       setTimeout(function () { try { p.stop(); g.disconnect(); } catch (err) { /* gone */ } if (speech === me) speech = null; }, (seconds + 0.7) * 1000);
     },

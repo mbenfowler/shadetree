@@ -588,12 +588,16 @@ window.ShadetreeDrive = (function () {
       '<div><span class="k">Coolant &deg;F</span><span class="v" data-g="temp">0</span></div>' +
       '<div class="lamps"><span class="lamp" data-g="cel">CHECK ENGINE</span><span class="lamp" data-g="oillamp">OIL</span><span class="lamp" data-g="lowlamp">4-LO</span></div></div>' +
       '<p class="drv-status" data-g="status" role="status"></p><p class="drv-radio"><button type="button" data-d="radioprev" aria-label="Previous station">&#9664;</button><span data-g="radio"></span><button type="button" data-d="radionext" aria-label="Next station">&#9654;</button><button type="button" data-d="radiotoggle">On / off</button></p></div>' +
-      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake &middot; L low range &middot; I ignition &middot; H horn &middot; R radio &middot; N night &middot; C camera &middot; B back on the road &middot; Esc end</div>' +
+      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake &middot; L low range &middot; I ignition &middot; H horn &middot; R radio &middot; N night &middot; Enter CB &middot; V talk &middot; C camera &middot; B back on the road &middot; Esc end</div>' +
+      '<div class="drv-cb card" style="display:none"><div class="who sub"></div><div class="log"></div><input type="text" maxlength="140" placeholder="CB: Enter, type, Enter. Hold V to speak." aria-label="CB message"></div>' +
       '<div class="drv-place"></div><div class="drv-result"></div></div>';
     host.querySelector('.drv-canvas').appendChild(W.renderer.domElement);
     G.el = {};
     ['mph', 'rpm', 'gear', 'oil', 'temp', 'cel', 'oillamp', 'lowlamp', 'status', 'radio'].forEach(function (k) { G.el[k] = host.querySelector('[data-g=' + k + ']'); });
     host.onclick = onClick;
+    host.querySelector('.drv-cb input').addEventListener('keydown', cbInput);
+    host.querySelector('.drv-cb input').addEventListener('focus', function () { if (G) G.keys = {}; });
+    G.cbKey = ''; G.sentAt = -1;
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey); window.addEventListener('resize', resize);
     G.free = !!o.free; G.dark = 0; G.night = false; G.place = null; G.placeShut = null; G.placeSay = ''; G.wetUntil = 0; G.rockT = 0; G.been = {};
     if (G.free) G.stage = 9;                                   // no test: none of the stages apply
@@ -641,6 +645,72 @@ window.ShadetreeDrive = (function () {
     if (what === 'toggle') RADIO.toggle(); else RADIO.step(what === 'prev' ? -1 : 1);
   }
 
+  // ---------- other people on the road, and the CB ----------
+  var NET = window.ShadetreeNet || null, remote = {}, cbLog = [], TINTS = [0xa3332a, 0x2f5fa8, 0xc9b23a, 0x6b4a8a, 0xd8d4c6, 0xc8642a];
+  function online() { return !!NET && NET.state().status === 'open'; }
+  function hasCb() { return !!(G && G.o.world && G.o.world.store().cb); }
+  function cbLine(name, text, speak) {
+    cbLog.push({ name: name, text: text });
+    if (cbLog.length > 5) cbLog.shift();
+    if (RADIO && RADIO.squelch) RADIO.squelch();
+    if (speak && RADIO && RADIO.speak) RADIO.speak('cb', Math.min(4, 0.6 + text.length / 20), 95 + (name.length * 37 + name.charCodeAt(0) * 7) % 80);
+    G.cbKey = '';
+  }
+  if (NET) {
+    NET.on('pos', function (d, id, name) { if (d) remote[id] = { x: Number(d.x) || 0, z: Number(d.z) || 0, y: Number(d.y) || 0, h: Number(d.h) || 0, n: !!d.n, name: name, at: Date.now() }; });
+    NET.on('away', function (d, id) { delete remote[id]; });
+    NET.on('gone', function (id) { delete remote[id]; });
+    NET.on('cb', function (d, id, name) { if (G && hasCb() && d && d.text) cbLine(name, String(d.text).slice(0, 140), true); });
+    NET.on('ptt', function (d, id, name) { if (G && hasCb() && d && d.on) cbLine(name, 'is on the air.', false); });
+  }
+  function showCb() {
+    var el = G.host.querySelector('.drv-cb'), on = online();
+    if (!on) { if (G.cbKey !== 'off') { G.cbKey = 'off'; el.style.display = 'none'; } return; }
+    var nowT = Date.now(), s = NET.state(), out = Object.keys(remote).filter(function (id) { return nowT - remote[id].at < 4000; }).length, cb = hasCb(), key = s.code + s.peers.length + '/' + out + cb + cbLog.length + (cbLog.length ? cbLog[cbLog.length - 1].text : '');
+    if (key === G.cbKey) return;
+    G.cbKey = key;
+    el.style.display = '';
+    el.querySelector('.who').textContent = 'Room ' + s.code + ' \u00b7 ' + (s.peers.length + 1) + ' in the room, ' + out + ' other' + (out === 1 ? '' : 's') + ' on the road';
+    el.querySelector('.log').innerHTML = cb ? cbLog.map(function (l) { return '<div><strong>' + esc(l.name) + '</strong> ' + esc(l.text) + '</div>'; }).join('') : '<div class="sub">No CB radio. The parts counter in town sells one.</div>';
+    el.querySelector('input').disabled = !cb;
+  }
+  function cbInput(e) {
+    e.stopPropagation();
+    if (e.key === 'Enter') {
+      var t = e.target.value.trim();
+      if (t && hasCb()) { NET.send('cb', { text: t.slice(0, 140) }); cbLine('You', t, false); }
+      e.target.value = ''; e.target.blur();
+    } else if (e.key === 'Escape') e.target.blur();
+  }
+  function label(text) {
+    var c = document.createElement('canvas'), x = c.getContext('2d'); c.width = 256; c.height = 64;
+    x.fillStyle = 'rgba(20,23,28,.75)'; x.fillRect(0, 8, 256, 48); x.fillStyle = '#f2e6c8'; x.font = 'bold 30px Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(String(text).slice(0, 14), 128, 33);
+    var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true })); s.scale.set(3.2, 0.8, 1); s.renderOrder = 9; W.scene.add(s);
+    return s;
+  }
+  // Everybody else's Jeep, moved towards where they last said they were.
+  function drawOthers(dt) {
+    W.ghosts = W.ghosts || {};
+    var now = Date.now(), k = 1 - Math.exp(-dt * 9), live = online();
+    Object.keys(remote).forEach(function (id, n) {
+      if (W.ghosts[id]) return;
+      var car = buildCar(W.scene), r = remote[id], done = false, hash = 0;
+      for (var i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+      car.group.traverse(function (m) { if (!done && m.material && m.material.color && m.material.color.getHex() === 0x566b3e) { m.material.color.setHex(TINTS[hash % TINTS.length]); done = true; } });
+      W.ghosts[id] = { car: car, label: label(r.name), name: r.name, x: r.x, z: r.z, y: r.y, h: r.h };
+    });
+    Object.keys(W.ghosts).forEach(function (id) {
+      var g = W.ghosts[id], r = remote[id], on = live && r && now - r.at < 4000;
+      g.car.group.visible = g.label.visible = !!on;
+      if (!on) return;
+      var turn = ((r.h - g.h + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI;
+      if (Math.hypot(r.x - g.x, r.z - g.z) > 30) { g.x = r.x; g.z = r.z; g.y = r.y; g.h = r.h; }      // a long way: they were put back on the road
+      g.x += (r.x - g.x) * k; g.z += (r.z - g.z) * k; g.y += (r.y - g.y) * k; g.h += turn * k;
+      g.car.group.position.set(g.x, g.y, g.z); g.car.group.rotation.y = g.h;
+      g.label.position.set(g.x, g.y + 2.9, g.z);
+    });
+  }
+
   function lightsWork() { return G.o.lights !== false && carPower(); }
   function pickLine(list) { return list[Math.floor(Math.random() * list.length)]; }
   function dustySays(kind) { G.placeSay = pickLine(DUSTY[kind] || DUSTY.hello); if (RADIO && RADIO.speak) RADIO.speak('dusty', Math.min(4, 0.8 + G.placeSay.length / 22)); }
@@ -679,7 +749,16 @@ window.ShadetreeDrive = (function () {
     if (!G || /INPUT|SELECT|TEXTAREA/.test((e.target || {}).tagName || '')) return;
     var key = e.key.length === 1 ? e.key.toLowerCase() : e.key, name = KEYS[key], down = e.type === 'keydown';
     if (name) { G.keys[name] = down; e.preventDefault(); return; }
+    if (key === 'v' && online() && !G.over) {                   // hold to talk
+      if (e.repeat) return;
+      if (!hasCb()) { if (down) status('No CB radio. The parts counter in town sells one.', 'warn'); return; }
+      var tk = NET.talk(down);
+      if (down) status(tk === 'ok' ? 'On the air. Let go of V to listen.' : tk === 'asking' ? 'Allow the microphone, then hold V again.' : 'No microphone. Type instead: press Enter.', tk === 'ok' ? '' : 'warn');
+      if (tk === 'ok' && RADIO && RADIO.squelch) RADIO.squelch();
+      return;
+    }
     if (!down || e.repeat) return;
+    if (key === 'Enter' && online() && hasCb() && !G.over) { G.host.querySelector('.drv-cb input').focus(); e.preventDefault(); return; }
     if (key === 'Escape') { if (!G.over) finish('ended'); }
     else if (key === 'c') G.cam = G.cam === 'chase' ? 'dash' : 'chase';
     else if (key === 'i') ignition();
@@ -992,6 +1071,7 @@ window.ShadetreeDrive = (function () {
     var passed = tasks.every(function (t) { return t.state === 'pass'; }) && !broke.length;
     var fresh = G.fresh.map(function (id) { return { id: id, name: D.drive.damage[id].name, level: G.dmg[id].level, cosmetic: !!D.drive.damage[id].cosmetic }; });
     if (G.free) passed = false;
+    if (online()) { NET.talk(false); NET.send('away', {}); }
     G.result = { free: G.free, been: G.been, why: why, passed: passed, started: G.started, left: G.left, tasks: tasks, trail: trail, trailDone: trail.every(function (t) { return t.state === 'pass'; }),
       incidents: list, hits: G.hits, cones: G.cones, off: G.off, towed: towed, minutes: minutes, cost: 0, seconds: Math.round(G.t),
       damage: G.dmg, fresh: fresh, heat: G.plan.cfg === 'v8' && G.hot && G.moved > 300,
@@ -1080,6 +1160,7 @@ window.ShadetreeDrive = (function () {
     var beam = G.dark * (lightsWork() ? 1 : 0);
     W.lamps.forEach(function (l) { l.intensity = 2.4 * beam; });
     c.P.lightL.material.color.setHex(G.night && !lightsWork() ? 0x55514a : 0xf5ecc8); c.P.lightR.material.color.copy(c.P.lightL.material.color);
+    drawOthers(dt);
     var yard = placeCamera(1 - Math.exp(-dt * 10));
     W.shell.forEach(function (m, i) { var o = 1 - yard * (i >= 8 ? 0.92 : 0.6); m.opacity = o; m.depthWrite = o > 0.95; });
     // smoke, steam, dust and what it leaves on the ground
@@ -1144,6 +1225,12 @@ window.ShadetreeDrive = (function () {
     var e = G.el, dead = has('gaugesdead') && G.eng === 'on', flick = has('electrical') && G.cut > 0, on = G.eng === 'on', speed = Math.abs(G.v);
     function put(el, v, cls) { if (el.textContent !== String(v)) el.textContent = v; if (cls != null && el.className !== cls) el.className = cls; }
     put(e.mph, Math.round(speed * MPH));
+    if (online()) {
+      NET.setCb(hasCb());
+      var nowT = Date.now();
+      if (nowT - G.sentAt > 100 && !G.over) { G.sentAt = nowT; NET.send('pos', { x: Math.round(G.x * 100) / 100, z: Math.round(G.z * 100) / 100, y: Math.round(G.y * 100) / 100, h: Math.round(G.h * 1000) / 1000, n: G.night && lightsWork() }); }
+    }
+    showCb();
     if (RADIO) { var pw = carPower(); RADIO.power(pw); RADIO.reception(0.12 + 0.88 * clamp(G.y / (HILL.h * 0.92), 0, 1));   // the far-off station comes in as you climb
       var rs = RADIO.state();
       put(e.radio, 'Radio: ' + (pw ? RADIO.describe(rs.car) + (rs.car === 'far' ? ' \u00b7 signal ' + Math.round(rs.signal * 100) + '%' : '') : 'no power')); }
@@ -1196,6 +1283,7 @@ window.ShadetreeDrive = (function () {
     window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('resize', resize);
     if (G.snd) { try { G.snd.ac.close(); } catch (err) { /* already closed */ } }
     if (RADIO) RADIO.place('shop');
+    if (online()) { NET.talk(false); NET.send('away', {}); }
     G.host.onclick = null; G.host.innerHTML = '';
     G = null;
   }
@@ -1204,6 +1292,7 @@ window.ShadetreeDrive = (function () {
     // for tests: read the drive, press keys, and run time forward without waiting for frames
     _state: function () { return G; }, _w: function () { return W; }, _keys: function (k) { if (G) G.keys = k; },
     _run: function (seconds, dt, blind) { dt = dt || 1 / 60; for (var t = 0; G && !G.over && t < seconds; t += dt) step(dt); if (G && !blind) { draw(dt); hud(); } },
+    _remote: remote,
     _places: { PLACES: PLACES, YARD: YARD, STORE: STORE, CREEK: CREEK, ROCKS: ROCKS, rockAt: rockAt, spurAt: spurAt },
     _road: { pathAt: pathAt, roadAt: roadAt, ground: ground, surface: surface, L: L, RAD: RAD, STOP: STOP, START: START, GAR: GAR, WAY: WAY, TRAIL: TRAIL, HILL: HILL, LEDGE: LEDGE } };
 })();

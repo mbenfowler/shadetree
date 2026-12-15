@@ -901,4 +901,56 @@ test('junkyards: a bad engine shows up on the road with no warning, until it is 
   assert(over.total < fair.total && over.lines.some((l) => l.label === 'Budget'));
 });
 
+// A pretend network: endpoints that find each other by id, links that deliver in order when flush() is called.
+function fakeNet() {
+  const eps = {}, queue = []; let anon = 0;
+  function link(peer) {
+    const h = {}, l = { peer, isOpen: false, other: null, send(o) { queue.push(() => l.other.fire('data', clone(o))); }, onData(fn) { h.data = fn; }, onOpen(fn) { if (l.isOpen) fn(); else h.open = fn; },
+      onClose(fn) { h.close = fn; }, close() { if (l.shut) return; l.shut = l.other.shut = true; queue.push(() => { l.fire('close'); l.other.fire('close'); }); }, fire(k, v) { if (k === 'open') l.isOpen = true; if (h[k]) h[k](v); } };
+    return l;
+  }
+  function make(id) {
+    id = id || 'anon-' + (++anon);
+    const ep = { id, links: [], onOpen(fn) { queue.push(() => { if (eps[id]) ep.err('unavailable-id'); else { eps[id] = ep; fn(id); } }); }, onConn(fn) { ep.conn = fn; }, onError(fn) { ep.err = fn; },
+      connect(to) { const mine = link(to), theirs = link(id); mine.other = theirs; theirs.other = mine; ep.links.push(mine);
+        queue.push(() => { const far = eps[to]; if (!far) { ep.err('peer-unavailable'); return; } far.links.push(theirs); far.conn(theirs); mine.fire('open'); theirs.fire('open'); }); return mine; },
+      close() { if (eps[id] === ep) delete eps[id]; ep.links.forEach((l) => l.close()); } };
+    return ep;
+  }
+  return { make, flush() { for (let i = 0; queue.length && i < 5000; i++) queue.shift()(); }, eps };
+}
+
+test('playing together: a room code, everyone connected to everyone, messages with names on', () => {
+  const { Room, makeCode, cleanCode, PREFIX } = require('../js/net.js');
+  assert(/^[A-Z]{5}$/.test(makeCode()) && cleanCode(' ab-cdefg ') === 'ABCDE');
+  const net = fakeNet(), host = Room(net.make), ann = Room(net.make), bo = Room(net.make), heard = [];
+  const code = host.host('Walt');
+  net.flush();
+  assert(host.state().status === 'open' && host.state().code === code && net.eps[PREFIX + code]);
+  ann.join(code.toLowerCase(), 'Ann'); net.flush();
+  bo.join(code, 'Bo'); net.flush();
+  [host, ann, bo].forEach((r) => assert.strictEqual(r.state().status, 'open'));
+  assert.deepStrictEqual(host.state().peers.map((p) => p.name).sort(), ['Ann', 'Bo']);
+  assert.deepStrictEqual(ann.state().peers.map((p) => p.name).sort(), ['Bo', 'Walt'], 'the guests are connected to each other, not only to the host');
+  assert.deepStrictEqual(bo.state().peers.map((p) => p.name).sort(), ['Ann', 'Walt']);
+  [host, ann].forEach((r, i) => r.on('cb', (d, id, name) => heard.push([i, name, d.text])));
+  bo.send('cb', { text: 'breaker one nine' }); net.flush();
+  assert.deepStrictEqual(heard.sort(), [[0, 'Bo', 'breaker one nine'], [1, 'Bo', 'breaker one nine']]);
+  bo.setCb(true); net.flush();
+  assert(host.state().peers.find((p) => p.name === 'Bo').cb && ann.state().peers.find((p) => p.name === 'Bo').cb);
+  let gone = 0; ann.on('gone', () => gone++);
+  bo.leave(); net.flush();
+  assert(gone === 1 && bo.state().status === 'off' && host.state().peers.length === 1 && ann.state().peers.length === 1);
+  host.leave(); net.flush();
+  assert(ann.state().status === 'error' && /host has gone/.test(ann.state().error));
+  const lost = Room(net.make); lost.join('QQQQQ', 'Lost'); net.flush();
+  assert(lost.state().status === 'error' && /No room/.test(lost.state().error));
+  lost.join('abc', 'Lost');
+  assert(/five letters/.test(lost.state().error));
+  // a code somebody else already has: the host is given another
+  const first = Room(net.make, () => 0), second = Room(net.make, (() => { let n = 0; return () => (n++ < 5 ? 0 : 0.5); })());
+  first.host('A'); net.flush(); second.host('B'); net.flush();
+  assert(first.state().status === 'open' && second.state().status === 'open' && first.state().code !== second.state().code);
+});
+
 console.log('\n' + passed + ' tests passed');

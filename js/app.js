@@ -92,6 +92,30 @@
     return o;
   }
 
+  // ---------- playing together ----------
+  var NET = window.ShadetreeNet || null;
+  function renderNet() {
+    var html = '<h2>Play together</h2><div class="card">';
+    if (!NET || !NET.available) return html + '<p class="sub">The part that connects players did not load. Check that the <code>vendor</code> folder is next to index.html.</p></div>';
+    var s = NET.state(), sv = NET.saved();
+    html += '<p>Drive the same roads as your friends. One of you hosts a room and reads out the code; the others join with it. Everybody keeps their own Jeep, their own project and their own save, exactly as when playing alone: nothing you do in a room is lost when you leave it. A CB radio from the parts counter in town lets you talk to anyone else who has one.</p>';
+    if (s.status === 'open') {
+      html += '<p>Room <strong style="font-size:1.4em;letter-spacing:.12em">' + esc(s.code) + '</strong> ' + (s.role === 'host' ? 'Give this code to the others. The room closes when you leave.' : 'You are in.') + '</p>' +
+        '<div class="rule">' + badge('done', 'you') + '<strong>' + esc(s.name) + '</strong>' + (state.cb ? ' ' + badge('ready', 'CB') : '') + '</div>' +
+        s.peers.map(function (p) { return '<div class="rule">' + badge('locked', 'driver') + '<strong>' + esc(p.name) + '</strong>' + (p.cb ? ' ' + badge('ready', 'CB') : '') + '</div>'; }).join('') +
+        '<div class="actions"><button type="button" data-act="netleave">Leave the room</button></div><p class="sub">You see each other on a drive: Vehicle tab, Go driving. Other Jeeps cannot be hit.</p>';
+    } else if (s.status === 'opening') {
+      html += '<p>Connecting&hellip;</p><div class="actions"><button type="button" data-act="netleave">Cancel</button></div>';
+    } else {
+      html += '<div class="actions"><label>Your name <input type="text" id="netname" maxlength="20" value="' + esc(sv.name) + '" style="width:11em"></label>' +
+        '<button type="button" class="primary" data-act="nethost">Host a room</button>' +
+        '<label>or a code <input type="text" id="netcode" maxlength="5" value="' + esc(sv.code) + '" style="width:6em;text-transform:uppercase"></label><button type="button" data-act="netjoin">Join</button>' +
+        '<span class="why">' + esc(s.error) + '</span></div>';
+    }
+    return html + '<p class="sub">Players are introduced to each other by a public service (PeerJS). After that, positions, CB messages and voices go straight between your browsers. Nothing is stored anywhere.</p></div>';
+  }
+  if (NET) ['status', 'peers'].forEach(function (ev) { NET.on(ev, function () { if (ui.tab === 'garage' && !/INPUT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) render(); else renderTabs(); }); });
+
   function renderGarage() {
     return '<p class="lead">Describe the Jeep as it sits today and the engine going in. Everything else in the app is worked out from this page. These starting values are assumptions; change them to match the real vehicle.</p>' +
       '<h2>The Jeep</h2><div class="card"><div class="grid">' +
@@ -118,6 +142,7 @@
       field('Transmission', 'build.transmission', 'select', transOptions()) +
       field('Gauges', 'build.gauges', 'select', D.labels.gauges) +
       '</div></div>' +
+      renderNet() +
       '<h2>Project file</h2><div class="card"><p>Your project and progress are kept in this browser. Save a copy to a file to back it up or send it to someone else.</p>' +
       '<div class="actions"><button type="button" class="primary" data-act="export">Save project to a file</button>' +
       '<label class="filebtn">Load a project file <input type="file" id="importfile" accept=".json,application/json"></label>' +
@@ -466,7 +491,7 @@
   function render() {
     var c = ctx(), p = state.profile;
     document.getElementById('subtitle').textContent = p.vehicle.year + ' ' + p.vehicle.model + ' ← ' + p.donor.year + ' 5.3L V8, ' +
-      (c.calc.transType === 'auto' ? 'automatic' : 'manual');
+      (c.calc.transType === 'auto' ? 'automatic' : 'manual') + (NET && NET.available && NET.state().status === 'open' ? ' \u00b7 Room ' + NET.state().code + ' (' + (NET.state().peers.length + 1) + ')' : '');
     renderTabs();
     var app = document.getElementById('app');
     app.innerHTML = RENDER[ui.tab]();
@@ -679,6 +704,16 @@
       return;
     } else if (act === 'loadtext') {
       importProject(document.getElementById('projecttext').value);
+      return;
+    } else if (act === 'nethost' || act === 'netjoin') {
+      var nm = (document.getElementById('netname').value || '').trim() || 'Driver', cd = document.getElementById('netcode').value;
+      NET.remember(nm, act === 'netjoin' ? cd.toUpperCase() : undefined);
+      if (act === 'nethost') NET.host(nm); else NET.join(cd, nm);
+      NET.setCb(!!state.cb);
+      render();
+      return;
+    } else if (act === 'netleave') {
+      NET.leave(); render();
       return;
     } else if (act === 'complete') {
       state.done[sid] = true;

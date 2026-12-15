@@ -215,3 +215,7 @@ svg.bolts g.ro { cursor: default; }
 .drv-lot .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .drv-lot .acts button { font-size: 12px; padding: 3px 8px; }
 .drv.over .drv-place { display: none; }
+.drv-cb { position: absolute; left: 12px; bottom: 44px; width: 320px; margin: 0; padding: 10px 12px; background: rgba(29, 34, 41, .92); font-size: 13px; }
+.drv-cb .log { margin: 6px 0; min-height: 1.3em; }
+.drv-cb input { width: 100%; box-sizing: border-box; }
+.drv.over .drv-cb { display: none !important; }

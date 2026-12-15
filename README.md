@@ -76,6 +76,14 @@ Socket sizes, seized bolts, symptoms, minutes and dollar figures are game drafts
 
 A bad junkyard engine says nothing before the drive. It shows up on the road, and it stays until you strip and rebuild it (an action on the engine, $1,400 and eight hours).
 
+## Playing together
+
+Garage tab, **Play together**. One player hosts a room and gets a five-letter code; up to five others join with it. Then go driving: you see each other's Jeeps on the road, with names over them. Other Jeeps cannot be hit.
+
+- **Your progress stays yours.** Every player keeps their own Jeep, project and save in their own browser, in or out of a room. Nothing is lost when a room closes. Use Project file on the Garage tab to back it up or move it to another computer.
+- **CB radio.** Buy one at the parts counter in town ($60). Press Enter, type, Enter to send. Hold V to speak with your own voice (the browser asks for the microphone the first time; it is only live while V is held). Only drivers who have a CB hear it.
+- **What it relies on.** A free public service, PeerJS, introduces the browsers to each other using the room code. After that, positions, messages and voices go directly between the players' browsers. If that service is down, hosting and joining fail; playing alone is unaffected. `vendor/peerjs.min.js` is the PeerJS library (MIT licence).
+
 ## Money and parts
 
 The Garage tab has a budget. Going over it costs points. Buying an engine or the radio is not held against the score; a rebuild is. Parts marked Ordered arrive after four hours of shop time, or at once if you collect them in town. Tick "A step only counts as done when its parts are in hand" to make that matter; it is off unless you turn it on.
