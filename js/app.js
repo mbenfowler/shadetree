@@ -496,6 +496,7 @@
     var app = document.getElementById('app');
     app.innerHTML = RENDER[ui.tab]();
     app.className = ui.tab === 'vehicle' ? 'wide' : '';
+    document.body.classList.toggle('shop', ui.tab === 'vehicle');           // the shop gets the whole window: slim header, slim notice
     if (window.ShadetreeView) {
       if (ui.tab === 'vehicle') window.ShadetreeView.mount(document.getElementById('v3d'), viewApi);
       else window.ShadetreeView.unmount();

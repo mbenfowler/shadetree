@@ -908,7 +908,7 @@ window.ShadetreeView = (function () {
     var wrap = host.querySelector('.v3d-canvas');
     if (!wrap) return;
     var top = wrap.getBoundingClientRect().top + window.scrollY;
-    var w = Math.max(320, wrap.clientWidth), h = Math.max(520, window.innerHeight - top - 14);
+    var w = Math.max(320, wrap.clientWidth), h = Math.max(420, window.innerHeight - top - 8);
     S.renderer.setSize(w, h);
     S.camera.aspect = w / h;
     S.camera.updateProjectionMatrix();
@@ -1127,6 +1127,12 @@ window.ShadetreeView = (function () {
 
   function toolbarHtml(snap) {
     var html = seg('walk', [['orbit', 'Overview'], ['foot', 'On foot']], view.walk ? 'foot' : 'orbit') + seg('scene', [['vehicle', SCENES.vehicle.label], ['bench', SCENES.bench.label]], view.scene) + seg('mode', MODES.filter(function (m) { return m[0] !== 'mock' || view.scene === 'vehicle'; }), view.mode);
+    var more = '';
+    if (working()) html += (view.scene === 'bench' ? '<button type="button" class="primary" data-v="fire"' + (view.run ? ' disabled' : '') + '>Fire it up</button>' : '<button type="button" class="primary" data-v="drive">Go driving</button>');
+    html += '<button type="button" data-v="opts" aria-expanded="' + !!view.opts + '">' + (view.opts ? 'Fewer options' : 'Options') + '</button>' +
+      '<button type="button" data-v="side" aria-expanded="' + !view.sideHide + '">' + (view.sideHide ? 'Show list' : 'Hide list') + '</button>';
+    if (working()) html += '<span class="v3d-hud">Shop time <strong>' + clock(snap.st.clock || 0) + '</strong> &middot; Spent <strong>$' + (snap.st.spent || 0) + '</strong> &middot; Score <strong>' + E.score(snap.ctx, D, snap.st).total + '</strong></span>';
+    if (!view.opts) return html;
     if (view.scene === 'vehicle') html += '<label><input type="checkbox" data-v="ghost"' + (view.seeThrough ? ' checked' : '') + '> See-through body</label>';
     html += '<label>Explode <input type="range" min="0" max="1" step="0.01" value="' + view.explode + '" data-v="explode"></label>' +
       '<button type="button" data-v="reset">Reset view</button>';
@@ -1141,10 +1147,7 @@ window.ShadetreeView = (function () {
         return '<option value="' + l[0] + '"' + (snap.level === l[0] ? ' selected' : '') + '>' + esc(l[1]) + '</option>';
       }).join('') + '</select></label>' +
         '<label title="Parts lift off by themselves when their last fastener is out, and refit themselves when you start bolting them down."><input type="checkbox" data-v="smart"' + (snap.st.smart ? ' checked' : '') + '> Smart parts</label>' +
-        (view.scene === 'bench' ? '<button type="button" class="primary" data-v="fire"' + (view.run ? ' disabled' : '') + '>Fire it up</button>' +
-          '<label><input type="checkbox" data-v="sound"' + (view.sound ? ' checked' : '') + '> Sound</label>' :
-          '<button type="button" class="primary" data-v="drive">Go driving</button>') +
-        '<span class="v3d-hud">Shop time <strong>' + clock(snap.st.clock || 0) + '</strong> &middot; Spent <strong>$' + (snap.st.spent || 0) + '</strong> &middot; Score <strong>' + E.score(snap.ctx, D, snap.st).total + '</strong></span>';
+        (view.scene === 'bench' ? '<label><input type="checkbox" data-v="sound"' + (view.sound ? ' checked' : '') + '> Sound</label>' : '');
     }
     return html;
   }
@@ -1364,6 +1367,7 @@ window.ShadetreeView = (function () {
     if (!host) return;
     var snap = snapshot();
     host.querySelector('.v3d-tools').innerHTML = toolbarHtml(snap);
+    host.querySelector('.v3d').classList.toggle('noside', !!view.sideHide);
     host.querySelector('.v3d-panel').innerHTML = panelHtml(snap);
     host.querySelector('.v3d-job').innerHTML = view.group ? groupCard(snap) : '';
     host.querySelector('.v3d-tray').innerHTML = trayHtml();
@@ -1442,6 +1446,8 @@ window.ShadetreeView = (function () {
     else if (act === 'drivego') { startDrive(snap); return; }
     else if (act === 'drivefree') { startDrive(snap, true); return; }
     else if (act === 'closereport') view.report = null;
+    else if (act === 'opts') view.opts = !view.opts;
+    else if (act === 'side') view.sideHide = !view.sideHide;
     else if (act === 'reset') { view.pulled = {}; view.hidden = {}; view.explode = 0; delete view.cams[view.scene]; applyCamera(); if (view.walk) { feet.x = 118; feet.z = 46; feet.yaw = Math.PI / 2 + 0.4; feet.pitch = -0.1; feet.stance = 'stand'; feet.placed = false; } }
     else if (act === 'goto') { view.predrive = null; api.gotoStep(id); return; }
     else if (act === 'done') { var dn = api.setDone(id, true); if (!dn || !dn.why) return; toast(dn.why, 'bad'); }
