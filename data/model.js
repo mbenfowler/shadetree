@@ -157,7 +157,7 @@
     { id: 's-rad', name: 'Original radiator and engine-driven fan', system: 'Cooling', stock: true, removedBy: 'c4', pull: [-20, -22, 72], steps: ['c4'], rules: ['radiator', 'fan'],
       about: 'Too small for the V8 and its hose connections are in the wrong places.',
       shapes: [box([63, 37, 0], [2.5, 22, 22], C.rad), cyl([60.5, 34, 0], 8, 1, 'x', C.alu)],
-      bolts: [{ step: 'c4', group: 'radbolts', asFound: true, place: [row([63, 48, -9], [0, 0, 6], [0, 1, 0], 4)] }],
+      bolts: [{ step: 'c4', group: 'radbolts', asFound: true, place: [row([63, 48, -10], [0, 0, 4], [0, 1, 0], 6)] }],
       links: [
         { id: 'hose-up-old', name: 'Upper radiator hose', kind: 'hose', start: 'on', at: [63, 45, 11.7], offNeeds: { 'flag.drained': true }, offWhy: WET_WHY },
         { id: 'hose-low-old', name: 'Lower radiator hose', kind: 'hose', start: 'on', at: [63, 28.5, 11.7], offNeeds: { 'flag.drained': true }, offWhy: WET_WHY }

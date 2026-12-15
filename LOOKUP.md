@@ -132,7 +132,7 @@ For each step, open the matching removal or installation procedure and fill in t
 | Make the Jeep safe to work on | none | | |
 | Have the air conditioning emptied (with air conditioning) | none | | |
 | Relieve fuel pressure and disconnect the line | none | | |
-| Drain coolant, remove radiator and fan | Radiator mounting bolts × 4 | | |
+| Drain coolant, remove radiator and fan | Radiator mounting bolts × 6 | | |
 | Label and unplug the engine wiring | none | | |
 | Exhaust off | Exhaust flange nuts at the manifold × 2 | | |
 | Driveshafts out | Rear driveshaft strap bolts × 4; Front driveshaft strap bolts × 4 | | |
@@ -159,7 +159,7 @@ For each step, open the matching removal or installation procedure and fill in t
 | Air intake | Intake tube clamps × 3 | | |
 | Air conditioning (with air conditioning) | Compressor mounting bolts × 3; Hose block bolts at the compressor × 2 | | |
 | Shifter and cooler lines (automatic only) | Transmission cooler mounting bolts × 2; Cooler line fittings at the transmission × 2 | | |
-| Clutch hydraulics (manual only) | Slave cylinder bolts × 2 | | |
+| Clutch hydraulics (manual only) | Slave cylinder nuts × 2 | | |
 | Fill every fluid | none | | |
 | Checks before first start | none | | |
 | First start | none | | |
@@ -184,14 +184,9 @@ For each step, open the matching removal or installation procedure and fill in t
 
 ## Reported
 
-- **Clutch hydraulics:** The slave cylinder is held by nuts on studs, not bolts. The clutch master cylinder nuts (28 lb-ft) are not in the game. (1998 TJ service manual, p. 6-12, 6-13)
 - **Transmission mount and skid plate:** Transmission mount cushion to skid plate: nuts at 21 lb-ft. Cushion to transmission bracket: nuts at 30 lb-ft. Bracket to automatic transmission: bolts at 40 lb-ft. None are in the game. (1998 TJ service manual, p. 13-6, 9-67, 9-68)
 - **Transmission mount and skid plate:** The manual disagrees with itself on the skid plate bolts: 55 lb-ft in the frame and engine sections, 31 lb-ft in the gearbox section. The game uses 55. (1998 TJ service manual, p. 13-5, 9-68, 21-43)
 - **Measure for and fit the driveshafts:** The front driveshaft bolts to the transfer case yoke with its own bolts at 20 lb-ft; only the axle ends use straps. The stock rear shaft is a slip yoke with a dust boot clamp that is crimped on. Yokes are marked before removal so they go back the same way round. (1998 TJ service manual, p. 3-7, 3-8)
-- **Driveshafts out:** Mark both yokes of each shaft before undoing anything. The front shaft also has bolts at the transfer case end. The rear slides off the output shaft once its dust boot clamp is pried open. (1998 TJ service manual, p. 3-7, 3-8)
-- **Transfer case and transmission out:** Before the gearbox comes out: crankshaft position sensor removed (it breaks if left in), transfer case vent hose and shift linkage off, engine supported under the oil pan with a wood block, gearbox lowered about 3 in to release the shift lever retainer, clutch housing brace rod off, slave cylinder out of the housing. (1998 TJ service manual, p. 21-41, 21-42)
 - **Transfer case and transmission out:** Stock torques not in the game: clutch housing to engine 28 lb-ft, clutch housing to gearbox 27 lb-ft, rear crossmember to frame 31 lb-ft, gearbox to rear support 33 lb-ft. (1998 TJ service manual, p. 21-42)
-- **Drain coolant, remove radiator and fan:** The radiator is held by six bolts, not four (72 in-lb going back). The fan shroud has four of its own. The viscous fan and the drive belt come off first. (1998 TJ service manual, p. 7-26, 9-68)
-- **Exhaust off:** The 4.0L has a seal ring between manifold and pipe, replaced whenever it is apart. Flange nuts go back at 23 lb-ft. (1998 TJ service manual, p. 11-1, 11-4)
 - **Engine out:** Each stock front mount: undo the through-bolt nut first, then the insulator bolts and nuts, then pull the through-bolt. Going back: bracket to block 46 lb-ft, insulator 38 lb-ft, through-bolt nut 51 lb-ft. (1998 TJ service manual, p. 9-66)
 - **Engine out:** Engine removal also disconnects, none of which the game has as items: starter solenoid wires, generator plugs, coil and distributor plugs, oil pressure sender, harness ground at the dipstick tube stud, body ground at the engine, heater hoses, crankcase vent hoses, throttle and cruise cables, six injector plugs and the sensors on the intake. (1998 TJ service manual, p. 9-68)
