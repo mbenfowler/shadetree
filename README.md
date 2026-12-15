@@ -78,7 +78,7 @@ A bad junkyard engine says nothing before the drive. It shows up on the road, an
 
 ## Playing together
 
-Garage tab, **Play together**. One player hosts a room and gets a five-letter code; up to five others join with it. Then go driving: you see each other's Jeeps on the road, with names over them. Other Jeeps cannot be hit.
+Garage tab, **Play together**. One player hosts a room and gets a five-letter code; up to five others join with it. Then go driving: you see each other's Jeeps on the road, with names over them. Round the shop you pass through each other, since everybody pulls out of the same door. Once both Jeeps are off the premises they are solid: a collision shoves both and damages both, by how fast you came together and where you were hit.
 
 - **Your progress stays yours.** Every player keeps their own Jeep, project and save in their own browser, in or out of a room. Nothing is lost when a room closes. Use Project file on the Garage tab to back it up or move it to another computer.
 - **CB radio.** Buy one at the parts counter in town ($60). Press Enter, type, Enter to send. Hold V to speak with your own voice (the browser asks for the microphone the first time; it is only live while V is held). Only drivers who have a CB hear it.

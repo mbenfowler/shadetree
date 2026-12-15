@@ -103,7 +103,7 @@
       html += '<p>Room <strong style="font-size:1.4em;letter-spacing:.12em">' + esc(s.code) + '</strong> ' + (s.role === 'host' ? 'Give this code to the others. The room closes when you leave.' : 'You are in.') + '</p>' +
         '<div class="rule">' + badge('done', 'you') + '<strong>' + esc(s.name) + '</strong>' + (state.cb ? ' ' + badge('ready', 'CB') : '') + '</div>' +
         s.peers.map(function (p) { return '<div class="rule">' + badge('locked', 'driver') + '<strong>' + esc(p.name) + '</strong>' + (p.cb ? ' ' + badge('ready', 'CB') : '') + '</div>'; }).join('') +
-        '<div class="actions"><button type="button" data-act="netleave">Leave the room</button></div><p class="sub">You see each other on a drive: Vehicle tab, Go driving. Other Jeeps cannot be hit.</p>';
+        '<div class="actions"><button type="button" data-act="netleave">Leave the room</button></div><p class="sub">You see each other on a drive: Vehicle tab, Go driving. Round the shop you pass through each other. Once you are both out past the gate, Jeeps are solid: hit one and you both take the damage.</p>';
     } else if (s.status === 'opening') {
       html += '<p>Connecting&hellip;</p><div class="actions"><button type="button" data-act="netleave">Cancel</button></div>';
     } else {

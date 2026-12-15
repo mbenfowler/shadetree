@@ -536,12 +536,12 @@ window.ShadetreeDrive = (function () {
   var ZONE = { front: 'head-on', frontL: 'front corner, driver side', frontR: 'front corner, passenger side', sideL: 'driver side', sideR: 'passenger side',
     rear: 'rear', rearL: 'rear corner, driver side', rearR: 'rear corner, passenger side', under: 'underneath', bump: 'the speed bump' };
   // A hit: where on the Jeep, and how hard. data/drive.js says what lives there and how much it takes.
-  function crash(zone, mph) {
+  function crash(zone, mph, who) {
     var got = [];
     (D.drive.crash[zone] || []).forEach(function (row) { if (mph >= row[0]) addDamage(row[1], mph, got, true); });
     if (zone !== 'under' && zone !== 'bump') G.hits++;
     G.shake = Math.max(G.shake, Math.min(1, mph / 12)); G.thump = Math.max(G.thump, Math.min(1, mph / 14)); G.sus.hv -= Math.min(2.5, mph / 8);
-    status('Hit at ' + Math.max(1, Math.round(mph)) + ' mph, ' + ZONE[zone] + '. ' + (got.length ? got.join('. ') + '.' : 'No damage.'), got.length ? 'bad' : 'warn');
+    status((who ? 'Hit ' + who + ' at ' : 'Hit at ') + Math.max(1, Math.round(mph)) + ' mph, ' + ZONE[zone] + '. ' + (got.length ? got.join('. ') + '.' : 'No damage.'), got.length ? 'bad' : 'warn');
     if (zone !== 'under' && zone !== 'bump') once('hit', function () { tell(line('hit')); });
     if (mph >= 12) warn(line('crash'));
   }
@@ -599,7 +599,7 @@ window.ShadetreeDrive = (function () {
     host.querySelector('.drv-cb input').addEventListener('focus', function () { if (G) G.keys = {}; });
     G.cbKey = ''; G.sentAt = -1;
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey); window.addEventListener('resize', resize);
-    G.free = !!o.free; G.dark = 0; G.night = false; G.place = null; G.placeShut = null; G.placeSay = ''; G.wetUntil = 0; G.rockT = 0; G.been = {};
+    G.carHit = {}; G.free = !!o.free; G.dark = 0; G.night = false; G.place = null; G.placeShut = null; G.placeSay = ''; G.wetUntil = 0; G.rockT = 0; G.been = {};
     if (G.free) G.stage = 9;                                   // no test: none of the stages apply
     if (o.world) Object.keys(W.lots).forEach(function (id) { o.world.yard(id).lots.forEach(function (l) { W.lots[id][l.lot].paint.color.setHex(l.hex); }); });
     G.snd = o.sound ? startSound() : null;
@@ -647,6 +647,8 @@ window.ShadetreeDrive = (function () {
 
   // ---------- other people on the road, and the CB ----------
   var NET = window.ShadetreeNet || null, remote = {}, cbLog = [], TINTS = [0xa3332a, 0x2f5fa8, 0xc9b23a, 0x6b4a8a, 0xd8d4c6, 0xc8642a];
+  // Round the shop nobody can touch anybody: everyone pulls out of the same door. Out past the gate, Jeeps are solid.
+  function onPremises(x, z) { return inside(LOT, x, z, 0.2) || inside(WAY, x, z, 0.4) || inside(GAR, x, z, 0.5); }
   function online() { return !!NET && NET.state().status === 'open'; }
   function hasCb() { return !!(G && G.o.world && G.o.world.store().cb); }
   function cbLine(name, text, speak) {
@@ -657,8 +659,17 @@ window.ShadetreeDrive = (function () {
     G.cbKey = '';
   }
   if (NET) {
-    NET.on('pos', function (d, id, name) { if (d) remote[id] = { x: Number(d.x) || 0, z: Number(d.z) || 0, y: Number(d.y) || 0, h: Number(d.h) || 0, n: !!d.n, name: name, at: Date.now() }; });
+    NET.on('pos', function (d, id, name) { if (d) remote[id] = { x: Number(d.x) || 0, z: Number(d.z) || 0, y: Number(d.y) || 0, h: Number(d.h) || 0, v: clamp(Number(d.v) || 0, -40, 40), n: !!d.n, name: name, at: Date.now() }; });
     NET.on('away', function (d, id) { delete remote[id]; });
+    // The other driver's side of a collision: they felt it first and are telling us.
+    NET.on('bump', function (d, id, name) {
+      if (!G || G.over || !d || d.to !== NET.state().id || onPremises(G.x, G.z) || G.t - (G.carHit[id] || -9) < 0.8) return;
+      var f = fwd(), ux = Number(d.ux) || 0, uz = Number(d.uz) || 0, c = clamp(Number(d.c) || 0, 0, 40), along = ux * f.x + uz * f.z, lat = ux * Math.cos(G.h) - uz * Math.sin(G.h);
+      var side = lat > 0 ? 'R' : 'L', wide = Math.abs(lat) > 0.5;
+      G.carHit[id] = G.t; G.lastHit = G.t;
+      crash(along < -0.5 ? (wide ? 'front' + side : 'front') : along > 0.5 ? (wide ? 'rear' + side : 'rear') : 'side' + side, c * MPH, name);
+      G.v += (clamp((Number(d.vx) || 0) * f.x + (Number(d.vz) || 0) * f.z, -30, 30) - G.v) * 0.5;       // shoved along by whatever hit it
+    });
     NET.on('gone', function (id) { delete remote[id]; });
     NET.on('cb', function (d, id, name) { if (G && hasCb() && d && d.text) cbLine(name, String(d.text).slice(0, 140), true); });
     NET.on('ptt', function (d, id, name) { if (G && hasCb() && d && d.on) cbLine(name, 'is on the air.', false); });
@@ -1026,25 +1037,35 @@ window.ShadetreeDrive = (function () {
   }
 
   function collide() {
-    var f = fwd(), left = { x: Math.cos(G.h), z: -Math.sin(G.h) }, worst = null;
+    var f = fwd(), left = { x: Math.cos(G.h), z: -Math.sin(G.h) }, worst = null, v0 = G.v, solid = online() && W.ghosts && !onPremises(G.x, G.z);
     [-1.25, 0, 1.25].forEach(function (o) {
       var cx = G.x + f.x * o, cz = G.z + f.z * o, r = 0.8;
-      function push(nx, nz, rr) {
+      function push(nx, nz, rr, car) {
         var dx = cx - nx, dz = cz - nz, d = Math.hypot(dx, dz);
         if (d >= rr) return;
         if (d < 0.001) { dx = -f.x; dz = -f.z; d = 1; }
-        var ux = dx / d, uz = dz / d, closing = -(f.x * ux + f.z * uz) * G.v;            // how fast it was going into the thing
+        var ux = dx / d, uz = dz / d, closing = -(f.x * ux + f.z * uz) * G.v + (car ? car.vx * ux + car.vz * uz : 0);   // how fast the two were coming together
         G.x += ux * (rr - d); G.z += uz * (rr - d); cx += ux * (rr - d); cz += uz * (rr - d);
-        if (!worst || closing > worst.c) worst = { c: closing, o: o, along: ux * f.x + uz * f.z, lat: ux * left.x + uz * left.z };
+        if (!worst || closing > worst.c) worst = { c: closing, o: o, along: ux * f.x + uz * f.z, lat: ux * left.x + uz * left.z, car: car, ux: ux, uz: uz };
       }
       W.boxes.forEach(function (b) { if (Math.abs(b.x0 - cx) < 80) push(clamp(cx, b.x0, b.x1), clamp(cz, b.z0, b.z1), r); });
       W.rounds.forEach(function (c) { if (Math.abs(c.x - cx) < 2 && Math.abs(c.z - cz) < 2) push(c.x, c.z, r + c.r); });
+      if (solid) Object.keys(W.ghosts).forEach(function (id) {                          // other people's Jeeps
+        var g = W.ghosts[id], rm = remote[id];
+        if (!rm || !g.car.group.visible || onPremises(g.x, g.z) || Math.hypot(g.x - cx, g.z - cz) > 5) return;
+        var sx = Math.sin(g.h), sz = Math.cos(g.h), car = { id: id, name: g.name, vx: sx * rm.v, vz: sz * rm.v };
+        [-1.25, 0, 1.25].forEach(function (q) { push(g.x + sx * q, g.z + sz * q, 2 * r, car); });
+      });
     });
     if (worst) {
       if (worst.c > 0.9 && G.t - G.lastHit > 0.6) {
         var side = worst.lat > 0 ? 'R' : 'L', wide = Math.abs(worst.lat) > 0.5;
-        crash(worst.o > 0 ? (wide ? 'front' + side : 'front') : worst.o < 0 ? (wide ? 'rear' + side : 'rear') : 'side' + side, worst.c * MPH);
-        G.v *= 1 - 0.9 * Math.abs(worst.along);
+        var wc = worst.car, told = wc && G.t - (G.carHit[wc.id] || -9) < 0.8;       // they may have told us about this one already
+        if (!told) crash(worst.o > 0 ? (wide ? 'front' + side : 'front') : worst.o < 0 ? (wide ? 'rear' + side : 'rear') : 'side' + side, worst.c * MPH, wc && wc.name);
+        if (wc) {
+          if (!told) { G.carHit[wc.id] = G.t; NET.send('bump', { to: wc.id, c: Math.round(worst.c * 10) / 10, ux: -worst.ux, uz: -worst.uz, vx: f.x * v0, vz: f.z * v0 }); }
+          G.v += (wc.vx * f.x + wc.vz * f.z - G.v) * 0.5 * Math.abs(worst.along);
+        } else G.v *= 1 - 0.9 * Math.abs(worst.along);
       }
       if (worst.c > 0.3) G.lastHit = G.t;
       G.v *= 0.93;
@@ -1228,7 +1249,7 @@ window.ShadetreeDrive = (function () {
     if (online()) {
       NET.setCb(hasCb());
       var nowT = Date.now();
-      if (nowT - G.sentAt > 100 && !G.over) { G.sentAt = nowT; NET.send('pos', { x: Math.round(G.x * 100) / 100, z: Math.round(G.z * 100) / 100, y: Math.round(G.y * 100) / 100, h: Math.round(G.h * 1000) / 1000, n: G.night && lightsWork() }); }
+      if (nowT - G.sentAt > 100 && !G.over) { G.sentAt = nowT; NET.send('pos', { x: Math.round(G.x * 100) / 100, z: Math.round(G.z * 100) / 100, y: Math.round(G.y * 100) / 100, h: Math.round(G.h * 1000) / 1000, v: Math.round(G.v * 10) / 10, n: G.night && lightsWork() }); }
     }
     showCb();
     if (RADIO) { var pw = carPower(); RADIO.power(pw); RADIO.reception(0.12 + 0.88 * clamp(G.y / (HILL.h * 0.92), 0, 1));   // the far-off station comes in as you climb
@@ -1292,7 +1313,7 @@ window.ShadetreeDrive = (function () {
     // for tests: read the drive, press keys, and run time forward without waiting for frames
     _state: function () { return G; }, _w: function () { return W; }, _keys: function (k) { if (G) G.keys = k; },
     _run: function (seconds, dt, blind) { dt = dt || 1 / 60; for (var t = 0; G && !G.over && t < seconds; t += dt) step(dt); if (G && !blind) { draw(dt); hud(); } },
-    _remote: remote,
+    _remote: remote, _onPremises: onPremises,
     _places: { PLACES: PLACES, YARD: YARD, STORE: STORE, CREEK: CREEK, ROCKS: ROCKS, rockAt: rockAt, spurAt: spurAt },
     _road: { pathAt: pathAt, roadAt: roadAt, ground: ground, surface: surface, L: L, RAD: RAD, STOP: STOP, START: START, GAR: GAR, WAY: WAY, TRAIL: TRAIL, HILL: HILL, LEDGE: LEDGE } };
 })();
