@@ -105,6 +105,14 @@ window.ShadetreeDrive = (function () {
     return JUMPS.some(function (j) { var dx = x - j.x, dz = z - j.z, s = dx * j.sin + dz * j.cos; return s > -26 && s < j.len + 34 && Math.abs(dx * j.cos - dz * j.sin) < 5.5; });
   }
 
+  // ---------- mud ----------
+  // Three bogs. High range will not pull out of one from a standstill: carry speed in, or use low range and a steady foot.
+  var MUD = [{ x: 135, z: -28, r: 9 }, { x: -40, z: -117.5, r: 3.4 }, { x: 32, z: 57.5, r: 5.5 }];
+  function mudAt(x, z, pad) { for (var i = 0; i < MUD.length; i++) if (Math.hypot(x - MUD[i].x, z - MUD[i].z) < MUD[i].r + (pad || 0)) return true; return false; }
+  // What each surface gives: pull the tires can make in high and low range, the most it will corner and brake at, and what it costs to roll through (all m/s2).
+  var GRIP = { road: { hi: 6.5, lo: 7, lat: 8.5, brake: 9.5, drag: 0 }, yard: { hi: 6.5, lo: 7, lat: 8.5, brake: 9.5, drag: 0 }, trail: { hi: 2.3, lo: 5.6, lat: 5.5, brake: 6.5, drag: 0.5 },
+    grass: { hi: 3.2, lo: 5.6, lat: 5, brake: 6, drag: 0.9 }, water: { hi: 2.6, lo: 5, lat: 4, brake: 5, drag: 3.4 }, mud: { hi: 1.9, lo: 4.2, lat: 3.2, brake: 4, drag: 1.4 } };
+
   // ---------- the ground off the road ----------
   // The ledge: a steep rock face on its east side, a flat top, and a long ramp down to the west.
   function ledgeAt(x, z) {
@@ -131,6 +139,7 @@ window.ShadetreeDrive = (function () {
     if (roadAt(x, z).d < HALF + 0.5) return 'road';
     if (inside(LOT, x, z, 0.2) || inside(WAY, x, z, 0.4) || placeAt(x, z)) return 'yard';
     if (jumpAt(x, z) > 0) return 'trail';
+    if (mudAt(x, z)) return 'mud';
     if (inside(CREEK, x, z)) return 'water';
     var sp = spurAt(x, z);
     if (sp) return sp === 'paved' ? 'road' : 'trail';
@@ -291,7 +300,7 @@ window.ShadetreeDrive = (function () {
     var r = rng(21), trunk = mat(0x4b3a2b), leaf = [mat(0x3f5a35), mat(0x4a6638), mat(0x36502f)], n = 0, i;
     while (n < 110) {
       var x = (r() - 0.5) * 520, z = (r() - 0.5) * 300;
-      if (nearJump(x, z) || roadAt(x, z).d < 10 || inside(LOT, x, z, 6) || inside(WAY, x, z, 8) || inside(PATCH, x, z, 2) || inside(STORE, x, z, 5) || inside(YARD.east, x, z, 5) || inside(YARD.creek, x, z, 5) || inside(CREEK, x, z, 2) ||
+      if (nearJump(x, z) || mudAt(x, z, 4) || roadAt(x, z).d < 10 || inside(LOT, x, z, 6) || inside(WAY, x, z, 8) || inside(PATCH, x, z, 2) || inside(STORE, x, z, 5) || inside(YARD.east, x, z, 5) || inside(YARD.creek, x, z, 5) || inside(CREEK, x, z, 2) ||
         (x > 80 && x < 100 && z > 45 && z < 90) || (x > 165 && x < 215 && Math.abs(z) < 9) || (x > -55 && x < -27 && z < -45 && z > -128)) continue;
       var h = 4 + r() * 5;
       cyl(sc, 0.25, h * 0.4, x, h * 0.2, z, trunk);
@@ -418,6 +427,15 @@ window.ShadetreeDrive = (function () {
     box(body, 0.46, 0.6, 0.14, 0.4, 1.35, -0.62, 0x3a3027); box(body, 0.46, 0.6, 0.14, -0.4, 1.35, -0.62, 0x3a3027);
     box(body, 0.46, 0.12, 0.46, 0.4, 1.06, -0.36, 0x3a3027); box(body, 0.46, 0.12, 0.46, -0.4, 1.06, -0.36, 0x3a3027);
     P.spare = cyl(body, 0.37, 0.24, 0, 1.05, -1.9, dark); P.spare.rotation.x = Math.PI / 2;
+    P.paint = paint;
+    P.pipe = new THREE.Group(); P.pipe.position.set(-0.52, 0.44, -1.2); body.add(P.pipe);                 // tailpipe, hinged where it leaves the muffler
+    cyl(P.pipe, 0.045, 0.75, 0, 0, -0.37, 0x6f7479, null, 8).rotation.x = Math.PI / 2;
+    P.cracks = [[0.15, 0.42, 0.55, 0.5], [0.3, 0.3, 0.4, -0.7], [-0.05, 0.36, 0.5, 1.2], [0.22, 0.5, 0.3, 2.2], [-0.3, 0.3, 0.35, 0.2]].map(function (k) {
+      var m = box(frame, k[2], 0.014, 0.012, k[0], k[1], 0.02, new THREE.MeshBasicMaterial({ color: 0xf2f6f8 })); m.rotation.z = k[3]; m.visible = false; return m; });
+    var mudM = mat(0x4f3f2c);
+    P.mud = [[0.82, 0.78, -0.5, 0.9], [-0.82, 0.78, -0.9, 0.8], [0.82, 0.8, -1.3, 0.6], [-0.82, 0.76, -0.2, 0.7], [0.66, 0.8, 1.2, 0.7], [-0.66, 0.8, 1.0, 0.8], [0.82, 0.98, -0.8, 1.1], [-0.82, 1.0, -0.6, 1.2],
+      [0.66, 1.0, 1.1, 0.9], [-0.66, 0.98, 1.3, 0.6]].map(function (k, n) { var m = box(body, 0.03, n > 5 ? 0.22 : 0.3, k[3], k[0], k[1], k[2], mudM); m.visible = false; return m; });
+    P.mud.push(box(body, 1.5, 0.3, 0.03, 0, 0.8, -1.76, mudM)); P.mud[10].visible = false;
     var wheels = [];
     [[0.8, 1.22, true], [-0.8, 1.22, true], [0.8, -1.22, false], [-0.8, -1.22, false]].forEach(function (p) {
       var pivot = new THREE.Group(), spin = new THREE.Group();
@@ -448,6 +466,15 @@ window.ShadetreeDrive = (function () {
       var lv = w.front ? (w.left ? fl : fr) : (w.left ? rl : rr);
       w.pivot.rotation.z = lv >= 3 ? (w.left ? -0.16 : 0.16) : 0;
     });
+    // the mechanical damage you can see from the driver's seat or the chase camera
+    var d = G ? G.dmg : {}, c = W.car;
+    P.pipe.rotation.x = d.tailpipe ? 0.42 : 0; P.pipe.rotation.y = d.tailpipe ? 0.25 : 0;                  // crushed and hanging
+    P.cracks.forEach(function (m, n) { m.visible = f >= 3 || (f >= 2 && n < 2); });
+    if (f >= 3) { P.bumperF.rotation.z += 0.24; P.bumperF.position.y = 0.44; } else P.bumperF.position.y = 0.55;   // one end let go
+    if (r >= 3) { P.bumperR.rotation.z += 0.2; P.bumperR.position.y = 0.46; } else P.bumperR.position.y = 0.55;
+    c.toeL = d.tierodL ? 0.14 : 0; c.toeR = d.tierodR ? -0.14 : 0;                                         // a bent tie rod: that wheel points its own way
+    c.wobF = !!d.wheelF; c.wobR = !!d.axleR;
+    c.crab = d.frameF ? 0.04 : 0;                                                                          // bent frame horns: the body sits crooked on the axles
   }
 
   // A person made of boxes, about 1.75 m tall, facing +z until turned.
@@ -548,6 +575,11 @@ window.ShadetreeDrive = (function () {
     world.car = buildCar(sc);
     buildPlaces(sc, world);
     buildJumps(sc);
+    var mr = rng(13);
+    MUD.forEach(function (m) {
+      disc(sc, m.r, m.x, m.z, 0x4a3a28, 0.018);
+      for (var i = 0; i < 5 + m.r; i++) { var a = mr() * 6.28, d = mr() * m.r * 0.8; disc(sc, 0.5 + mr() * m.r * 0.16, m.x + Math.cos(a) * d, m.z + Math.sin(a) * d, i % 2 ? 0x3b2e20 : mat(0x55483a, { transparent: true, opacity: 0.8 }), 0.022 + i * 0.0006); }
+    });
     world.puffs = []; world.pools = [];
     for (i = 0; i < 44; i++) {
       var p = new THREE.Mesh(new THREE.SphereGeometry(0.3, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false }));
@@ -646,6 +678,7 @@ window.ShadetreeDrive = (function () {
     W.pools.forEach(function (p) { p.visible = false; });
     W.puffs.forEach(function (p) { p.life = 0; p.mesh.visible = false; });
     W.car.shaft.visible = false; W.car.hood.rotation.x = 0; W.car.kink = 0;
+    G.w = 0; G.drift = 0; G.sink = 0; G.muddy = 0; G.airPV = 0; G.bogT = 0;
     applyDents(G.dent);
     host.innerHTML = '<div class="drv"><div class="drv-canvas"></div>' +
       '<div class="drv-left"><div class="card drv-tasks"></div></div>' +
@@ -911,24 +944,32 @@ window.ShadetreeDrive = (function () {
 
     // the ground under the axles
     var f = fwd(), hf = ground(G.x + f.x * 1.22, G.z + f.z * 1.22), hr = ground(G.x - f.x * 1.22, G.z - f.z * 1.22);
-    var slope = (hf - hr) / 2.44, surf = surface(G.x, G.z), dirt = surf === 'trail' || surf === 'grass' || surf === 'water';
+    var slope = (hf - hr) / 2.44, surf = surface(G.x, G.z), dirt = surf === 'trail' || surf === 'grass' || surf === 'water' || surf === 'mud', GR = GRIP[surf] || GRIP.road;
     // on the ground it follows the ground; when the ground drops away faster than it can fall, it flies
     var yg = (hf + hr) / 2, gvy = (yg - G.gy) / dt, hopped = Math.hypot(G.x - G.gx, G.z - G.gz) > 3;       // hopped: it was put somewhere else
     G.gy = yg; G.gx = G.x; G.gz = G.z;
     if (hopped) { G.air = false; G.y = yg; gvy = 0; }
     else if (G.air) {
-      G.vy -= 9.81 * dt; G.y += G.vy * dt; G.airT += dt; G.airSlope += (-0.1 - G.airSlope) * Math.min(1, dt * 1.1);
+      // in the air the wheels are the only thing you have: gas lifts the nose, the brake drops it
+      var nose = G.dir > 0 ? (k.up ? 1 : 0) - (k.down ? 1 : 0) : 0;
+      G.airPV += (nose > 0 ? 0.5 : nose < 0 ? -1.3 : -0.3) * dt;
+      G.airSlope = clamp(G.airSlope + G.airPV * dt, -0.8, 0.8);
+      G.vy -= 9.81 * dt; G.y += G.vy * dt; G.airT += dt;
       if (G.y <= yg) {
-        var impact = gvy - G.vy, far = Math.hypot(G.x - G.airFrom.x, G.z - G.airFrom.z);
-        G.air = false; G.y = yg;
+        var off = G.airSlope - slope, flat = Math.max(0, Math.abs(off) - 0.15), side = Math.abs(G.drift);
+        var impact = (gvy - G.vy) * (1 + 1.5 * flat + 1.2 * side), far = Math.hypot(G.x - G.airFrom.x, G.z - G.airFrom.z);
+        G.air = false; G.y = yg; G.landed = { off: off, impact: impact };
+        S.pv += clamp(-off * 3, -1.5, 1.5); G.v *= 1 - Math.min(0.35, flat * 0.5 + side * 0.6);
         S.hv -= Math.min(3.2, impact * 0.5); G.thump = Math.max(G.thump, Math.min(1, impact / 7)); G.shake = Math.max(G.shake, Math.min(1, impact / 9));
         if (G.airT > 0.3) { G.bestAir = Math.max(G.bestAir, far); status('Air: ' + far.toFixed(0) + ' m, ' + G.airT.toFixed(1) + ' s.', ''); G.taskKey = ''; }
-        if (impact > 7) crash('under', 7 + (impact - 7) * 6);
+        if (off < -0.3 && impact > 4.5) crash('front', impact * MPH * 0.8);            // came down on its nose
+        else if (off > 0.45 && impact > 6) crash('rear', impact * MPH * 0.6);          // or on its tail
+        else if (impact > 7) crash('under', 7 + (impact - 7) * 6);
       }
     } else if (G.gvy - gvy > 3 && Math.abs(G.v) > 2.5) {
       var from = jumpHit(G.x - f.x * 1.5 * Math.sign(G.v), G.z - f.z * 1.5 * Math.sign(G.v));
       if (from) G.jumped[from.j.id] = true;
-      G.air = true; G.vy = G.gvy; G.airT = 0; G.airFrom = { x: G.x, z: G.z }; G.airSlope = G.slope; G.y += G.vy * dt;
+      G.air = true; G.vy = G.gvy; G.airT = 0; G.airFrom = { x: G.x, z: G.z }; G.airSlope = G.slope; G.airPV = -0.15; G.y += G.vy * dt;
     } else G.y = yg;
     if (!G.air) G.gvy = gvy;
     if (G.air) slope = 0;
@@ -939,7 +980,8 @@ window.ShadetreeDrive = (function () {
     var soft = k.soft ? 0.5 : 1, up = k.up ? 1 : 0, down = k.down ? 1 : 0, stopped = Math.abs(G.v) < 0.3;
     var gas = (G.dir > 0 ? up : down) * soft, brake = G.dir > 0 ? down : up;
     if (stopped && brake && !gas && Math.abs(slope) < 0.08) { G.hold += dt; if (G.hold > 0.25) { G.dir = -G.dir; G.hold = 0; gas = brake * soft; brake = 0; } } else G.hold = 0;
-    if (k.hand) brake = 1;
+    var hand = !!k.hand && !brake;                             // the handbrake only holds the back wheels
+    if (hand) brake = 0.55;
     G.braking = brake > 0;
     G.thr += (gas - G.thr) * Math.min(1, dt * 7);
     if (has('stuck') && running && !G.jam) {
@@ -960,8 +1002,9 @@ window.ShadetreeDrive = (function () {
     G.spin = false;
     if (running && G.drive) {
       a = thr * Math.min(P.grip * (G.low ? P.lowRatio : 1), P.watts * mul / (P.mass * Math.max(speed, 3)));
-      var trac = dirt ? (G.low ? 5.6 : 2.3) : (G.low ? 7 : 6.5);
-      if (a > trac) { a = trac * 0.85; G.spin = true; }
+      var trac = (G.low ? GR.lo : GR.hi) - (surf === 'mud' ? G.sink * (G.low ? 0.6 : 1.2) : 0);
+      if (surf === 'mud') { if (a > trac) { G.spin = thr > 0.7; a = trac * (G.spin ? 0.75 : 1); } }      // in mud a light foot hooks up and a heavy one digs
+      else if (a > trac) { a = trac * 0.85; G.spin = true; }
       if (G.low && speed > 8.5) a = 0;
       a *= G.dir;
       if (!brake && thr < 0.05 && speed < 1.6) a += G.dir * 0.9;                       // an automatic creeps
@@ -971,8 +1014,15 @@ window.ShadetreeDrive = (function () {
     a -= 9.81 * slope;
     if (G.air) a = 0;                                          // nothing to push against
     G.v += a * dt;
-    var res = 0.22 + 0.0008 * G.v * G.v + (surf === 'grass' ? 2.4 : surf === 'water' ? 3.4 : surf === 'trail' ? 0.5 : 0) + (running && G.drive ? (G.low ? 1.6 : 0.5) * (1 - thr) : 0) +
-      brake * 9.5 + (G.dragging ? 2.5 : 0) + (G.eng === 'dead' ? 1.2 : 0);
+    // mud: sit and spin and it digs itself in; keep moving and it does not
+    if (surf === 'mud') {
+      G.sink = clamp(G.sink + (speed < 2 ? (G.spin ? 0.5 : -0.15) : -0.25) * dt, 0, 1);
+      G.muddy = Math.min(1, G.muddy + (speed > 1 || G.spin ? 0.22 : 0.02) * dt);
+      if (speed < 0.6 && thr > 0.5 && (G.bogT += dt) > 1.8) { G.bogT = -6; status(G.low ? 'Bogged. Ease off, then a steady foot.' : 'Bogged. Low range (L), and a steady foot.', 'warn'); once('bog', function () { tell('Mud wants momentum. Go in with some speed and do not lift. Stuck already? Low range, and do not spin it.'); }); }
+    } else { G.sink = Math.max(0, G.sink - dt * 2); G.bogT = 0; }
+    var longUse = Math.abs(a - 0) + brake * GR.brake;                                  // how much of the grip is spent going and stopping
+    var res = 0.22 + 0.0008 * G.v * G.v + GR.drag + (surf === 'mud' ? G.sink * 0.8 + 0.025 * G.v * G.v : 0) + (running && G.drive ? (G.low ? 1.6 : 0.5) * (1 - thr) : 0) +
+      brake * GR.brake + (G.dragging ? 2.5 : 0) + (G.eng === 'dead' ? 1.2 : 0) + Math.abs(G.drift) * 5;
     if (G.air) res = 0.1;
     if (Math.abs(G.v) <= res * dt) { if (Math.abs(a) <= res) G.v = 0; } else G.v -= Math.sign(G.v) * res * dt;
     if (G.dir < 0) G.v = Math.max(G.v, -5.5);
@@ -994,13 +1044,20 @@ window.ShadetreeDrive = (function () {
     G.steer += clamp(want - G.steer, -rate, rate);
     var bias = has('pull') ? (G.fx.pull.dir || 1) * 0.014 * Math.min(1, speed / 6) : 0;
     if (bias && speed > 7 && acc('pull', true) > 2.5) incident('pull', 'note');
-    var yaw = G.v / 2.4 * Math.tan(G.steer + bias), lim = (dirt ? 5.5 : 8.5) / Math.max(speed, 0.1);
-    G.slide = Math.max(0, Math.min(1, (Math.abs(yaw) / lim - 0.85) * 4)) * (speed > 5 ? 1 : 0);
-    if (Math.abs(yaw) > lim) yaw = Math.sign(yaw) * lim;
-    if (G.air) { yaw = 0; G.slide = 0; }
-    G.h += yaw * dt; G.lat = yaw * G.v;
-    var px = G.x, pz = G.z, pfx = G.x + f.x * 1.22;
-    G.x += Math.sin(G.h) * G.v * dt; G.z += Math.cos(G.h) * G.v * dt;
+    // What the front tires are asked for, and what they have left after braking or driving: ask for more and it pushes wide.
+    var ask = G.v / 2.4 * Math.tan(G.steer + bias), spent = Math.min(1, longUse / GR.brake), have = GR.lat * Math.sqrt(1 - 0.7 * spent * spent), lim = have / Math.max(speed, 0.1);
+    var over = Math.abs(ask) * speed / GR.lat, yaw = clamp(ask, -lim, lim);
+    G.slide = Math.max(0, Math.min(1, (Math.abs(ask) / lim - 0.85) * 4)) * (speed > 5 ? 1 : 0);
+    G.w += (yaw - G.w) * Math.min(1, dt * 8);                                          // it takes a moment to answer the wheel
+    // The back end: it steps out when the rear tires are unloaded or overpowered in a corner, and comes back when you ease off the cause.
+    var loose = (hand && speed > 4 ? 1.2 : 0) + (dirt ? 0.15 + (thr < 0.1 || brake ? 0.35 : 0) + (G.spin ? 0.45 : 0) : (G.spin ? 0.5 : 0) + (brake > 0.6 && speed > 9 ? 0.25 : 0));
+    var want2 = speed > 3 && G.v > 0 ? Math.sign(ask) * clamp(clamp(over - 1, 0, 1.5) * loose * 0.5, 0, 0.5) : 0, was = G.drift;
+    G.drift += clamp(want2 - G.drift, -2.2 * dt, 3.5 * dt * (Math.abs(want2) > Math.abs(G.drift) ? 1 : 0.63));
+    if (Math.abs(G.drift) > 0.12) G.slide = Math.max(G.slide, Math.min(1, Math.abs(G.drift) * 3));
+    if (G.air) { G.w = 0; G.slide = 0; G.drift = was; }
+    G.h += G.w * dt + (G.drift - was); G.lat = G.w * G.v;
+    var px = G.x, pz = G.z, pfx = G.x + f.x * 1.22, go = G.h - G.drift;                // it travels where the tires point it, not where the nose does
+    G.x += Math.sin(go) * G.v * dt; G.z += Math.cos(go) * G.v * dt;
     // the tall end and the sides of a ramp are a wall
     var lead = 1.22 * Math.sign(G.v || 1);
     if (!G.air && jumpAt(G.x + Math.sin(G.h) * lead, G.z + Math.cos(G.h) * lead) - G.y > 0.55) {
@@ -1012,9 +1069,9 @@ window.ShadetreeDrive = (function () {
     speed = Math.abs(G.v);
 
     // springs: the body pitches, rolls and bounces on top of what the ground does
-    function spring(x, v, target) { S[v] += (-70 * (S[x] - target) - 9 * S[v]) * dt; S[x] += S[v] * dt; }
-    spring('p', 'pv', clamp(-along * 0.011, -0.07, 0.07)); spring('r', 'rv', clamp(G.lat * 0.013, -0.1, 0.1)); spring('h', 'hv', 0);
-    if (dirt && speed > 1) S.hv += (Math.random() - 0.5) * Math.min(speed, 12) * (surf === 'grass' ? 1.1 : 0.6) * dt * 8;
+    function spring(x, v, target, kk, cc) { S[v] += (-kk * (S[x] - target) - cc * S[v]) * dt; S[x] += S[v] * dt; }
+    spring('p', 'pv', clamp(-along * 0.009, -0.06, 0.06), 80, 13); spring('r', 'rv', clamp(G.lat * 0.008 + G.drift * 0.05, -0.075, 0.075), 95, 16); spring('h', 'hv', G.air ? 0.07 : 0, 70, 10);
+    if (dirt && speed > 1 && !G.air) S.hv += (Math.random() - 0.5) * Math.min(speed, 10) * (surf === 'grass' ? 0.4 : surf === 'mud' ? 0.5 : 0.3) * dt * 8;
     S.h = clamp(S.h, -0.14, 0.14);
 
     // where it is
@@ -1263,10 +1320,20 @@ window.ShadetreeDrive = (function () {
   }
   function draw(dt) {
     var c = W.car, f = fwd(), speed = Math.abs(G.v), S = G.sus;
-    c.group.position.set(G.x, G.y + G.jolt * 0.05, G.z);
+    c.group.position.set(G.x, G.y + G.jolt * 0.05 - G.sink * 0.13, G.z);
     c.group.rotation.set(-Math.atan(G.slope), G.h, Math.atan(G.tilt));
     c.body.rotation.z = S.r; c.body.rotation.x = S.p; c.body.position.y = S.h + (G.dragging ? -0.06 : 0);
-    c.wheels.forEach(function (w) { if (w.front) w.pivot.rotation.y = G.steer; w.spin.rotation.x += (G.spin && !w.front ? G.dir * 14 : G.v / 0.38) * dt; });
+    c.wheels.forEach(function (w) {
+      w.spin.rotation.x += (G.spin && !w.front ? G.dir * 14 : G.v / 0.38) * dt;
+      var wob = (w.front ? c.wobF && w.left : c.wobR && !w.left) ? 0.09 * Math.sin(w.spin.rotation.x) : 0;       // a bent rim or axle shaft wobbles as it turns
+      w.pivot.rotation.y = (w.front ? G.steer + (w.left ? c.toeL || 0 : c.toeR || 0) : 0) + wob;
+    });
+    c.body.rotation.y = c.crab || 0;
+    if (G.muddy !== c.muddyShown) {
+      c.muddyShown = G.muddy;
+      c.P.paint.color.setHex(0x566b3e).lerp(new THREE.Color(0x5a4a36), G.muddy * 0.7);
+      c.P.mud.forEach(function (m, n) { m.visible = G.muddy > 0.06 + n * 0.085; });
+    }
     c.P.wheel.rotation.z = -G.steer * 5;
     c.hood.rotation.x += ((G.inc.hoodup ? -1.25 : c.kink || 0) - c.hood.rotation.x) * Math.min(1, dt * 6);
     c.P.brake.forEach(function (b) { b.material.color.setHex(G.braking ? 0xff2a1a : 0x5a0d0a); });
@@ -1284,17 +1351,21 @@ window.ShadetreeDrive = (function () {
     var yard = placeCamera(1 - Math.exp(-dt * 10));
     W.shell.forEach(function (m, i) { var o = 1 - yard * (i >= 8 ? 0.92 : 0.6); m.opacity = o; m.depthWrite = o > 0.95; });
     // smoke, steam, dust and what it leaves on the ground
-    var hx = G.x + f.x * 1.1, hz = G.z + f.z * 1.1, on = G.eng === 'on', dirt = G.surf === 'trail' || G.surf === 'grass';
+    var hx = G.x + f.x * 1.1, hz = G.z + f.z * 1.1, on = G.eng === 'on', dirt = G.surf === 'trail' || G.surf === 'grass', mud = G.surf === 'mud' && !G.air;
     G.drip += dt;
     if (G.drip > 0.12) {
       G.drip = 0;
+      if (mud && (speed > 1.5 || G.spin)) { var sd = Math.random() < 0.5 ? 1 : -1; puff(G.x - f.x * 1.4 + f.z * sd * 0.9, G.y + 0.3, G.z - f.z * 1.4 - f.x * sd * 0.9, 0x4f3f2c, G.spin ? 0.6 : 0.4, 1.6, 0.7); }
+      if (on && G.dmg.radiator && G.temp < 262) puff(hx, G.y + 1.0, hz, 0xf2f2f2, 0.35, 2, 1.2);
+      if (on && G.dmg.tailpipe && Math.random() < 0.6) puff(G.x - f.x * 1.9, G.y + 0.5, G.z - f.z * 1.9, 0x2a2a2a, 0.3, 1.2, 1);
+      if (G.dmg.tailpipe && speed > 4 && !G.air && Math.random() < 0.5) puff(G.x - f.x * 1.9 - f.z * 0.5, G.y + 0.08, G.z - f.z * 1.9 + f.x * 0.5, 0xffd27a, 0.1, 0.5, 0.25);
       if (G.temp > 235 || (G.inc.coolantdump && G.inc.coolantdump.kind === 'broke') || (G.inc.overheat && G.inc.overheat.kind === 'broke')) puff(hx, G.y + 1.2, hz, 0xf2f2f2, 0.5, 2.2, 1.6);
       if (G.fx.fire && (G.tm.fire || 0) > 14) puff(hx, G.y + 1.2, hz, G.inc.fire ? 0xff7a1a : 0x333333, G.inc.fire ? 0.5 : 0.4, 2.6, 1.1);
       if (on && G.dry > 0) puff(G.x - f.x * 1.8, G.y + 0.4, G.z - f.z * 1.8, 0x6f7f96, 0.4, 0.8, 1.4);
       if (G.dragging && speed > 2) puff(G.x - f.x * 0.5, G.y + 0.15, G.z - f.z * 0.5, 0xffd27a, 0.12, 0.6, 0.3);
-      if (dirt && (speed > 4 || G.spin)) puff(G.x - f.x * 1.6, G.y + 0.25, G.z - f.z * 1.6, 0xa58c66, G.spin ? 0.5 : 0.3, 0.7, 0.9);
+      if (dirt && !G.air && (speed > 4 || G.spin)) puff(G.x - f.x * 1.6, G.y + 0.25, G.z - f.z * 1.6, 0xa58c66, G.spin ? 0.5 : 0.3, 0.7, 0.9);
       if (!dirt && G.slide > 0.6) puff(G.x - f.x * 1.3, G.y + 0.2, G.z - f.z * 1.3, 0xd8d8d8, 0.3, 0.5, 0.6);
-      var leak = on && has('oilloss') && G.lvl > 0 ? 0x1b1612 : on && has('coolantdump') && G.temp < 262 && (G.tm.cool = (G.tm.cool || 0) + 0.12) < 9 ? 0x3fae5c : 0;
+      var leak = G.dmg.tank ? 0xb08a2a : on && has('oilloss') && G.lvl > 0 ? 0x1b1612 : on && has('coolantdump') && G.temp < 262 && (G.tm.cool = (G.tm.cool || 0) + 0.12) < 9 ? 0x3fae5c : 0;
       if (leak && speed > 0.5) { var pool = W.pools[G.pool++ % W.pools.length]; pool.material.color.setHex(leak); pool.position.set(G.x, G.y + 0.035, G.z); pool.visible = true; }
     }
     W.puffs.forEach(function (p) {
@@ -1413,7 +1484,7 @@ window.ShadetreeDrive = (function () {
     // for tests: read the drive, press keys, and run time forward without waiting for frames
     _state: function () { return G; }, _w: function () { return W; }, _keys: function (k) { if (G) G.keys = k; },
     _run: function (seconds, dt, blind) { dt = dt || 1 / 60; for (var t = 0; G && !G.over && t < seconds; t += dt) step(dt); if (G && !blind) { draw(dt); hud(); } },
-    _jumps: JUMPS, _remote: remote, _onPremises: onPremises,
+    _mud: MUD, _dents: function () { applyDents(G.dent); }, _jumps: JUMPS, _remote: remote, _onPremises: onPremises,
     _places: { PLACES: PLACES, YARD: YARD, STORE: STORE, CREEK: CREEK, ROCKS: ROCKS, rockAt: rockAt, spurAt: spurAt },
     _road: { pathAt: pathAt, roadAt: roadAt, ground: ground, surface: surface, L: L, RAD: RAD, STOP: STOP, START: START, GAR: GAR, WAY: WAY, TRAIL: TRAIL, HILL: HILL, LEDGE: LEDGE } };
 })();
