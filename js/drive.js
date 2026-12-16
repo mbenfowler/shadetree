@@ -4,6 +4,7 @@
 window.ShadetreeDrive = (function () {
   'use strict';
   var THREE = window.THREE, D = window.SwapData;
+  var CARS = window.ShadetreeCars || null, CARID = CARS ? CARS.active : 'jeep', CARDEF = D.car || { id: 'jeep', name: 'Jeep', short: 'Jeep', noun: 'Jeep' };
   var MPH = 2.23694, L = 240, RAD = 45, HALF = 4;                      // straights, bend radius, half the road width
   var LOT = { x0: -73, x1: -52, z0: 56, z1: 72 }, WAY = { x0: -58.2, x1: -53.8, z0: 48.5, z1: 56 };
   var GAR = { x0: -70, x1: -63.6, z0: 64.5, z1: 71.5 }, DOOR = { x0: -68.4, x1: -65.2 };
@@ -374,7 +375,8 @@ window.ShadetreeDrive = (function () {
     var hulk = new THREE.Group();
     box(hulk, 1.7, 0.6, 4.1, 0, 0.9, 0, 0x7d3b2a); box(hulk, 1.5, 0.55, 1.9, 0, 1.45, -0.3, 0x6f3626); box(hulk, 1.72, 0.1, 1.3, 0, 1.2, 1.4, 0x8e9194);
     [[-0.7, 1.4], [0.7, 1.4], [-0.7, -1.4], [0.7, -1.4]].forEach(function (b) { box(hulk, 0.4, 0.6, 0.4, b[0], 0.3, b[1], 0x8f8f8a); });
-    hulk.position.set(-56.4, 0, 67.6); hulk.rotation.y = 0.12; sc.add(hulk);
+    hulk.position.set(-56.4, 0, 67.6); hulk.rotation.y = 0.12;
+    if (!(CARS && CARS.order.length > 1)) sc.add(hulk);                                 // with two cars, the one you are not driving is parked in its place
     world.boxes.push({ x0: -57.5, x1: -55.3, z0: 65.4, z1: 69.8 });
     box(sc, 1.9, 1.2, 1.1, -61.2, 0.6, 70.9, 0x3a5a40); world.boxes.push({ x0: -62.2, x1: -60.2, z0: 70.3, z1: 71.5 });   // skip
     for (i = 0; i < 26; i++) {                                                         // weeds along the fence
@@ -540,7 +542,69 @@ window.ShadetreeDrive = (function () {
     }
   }
 
-  function buildCar(sc) {
+  // The second car: a low two-door liftback. Same named pieces as the Jeep, so dents, mud and broken lamps land on it the same way.
+  function buildLiftback(sc) {
+    var car = new THREE.Group(), body = new THREE.Group(), paint = mat(0xa8452f), dark = mat(0x1d1f22), i, P = {};
+    car.rotation.order = 'YXZ';
+    car.add(body);
+    box(body, 1.56, 0.16, 4.0, 0, 0.36, 0, dark);
+    box(body, 1.72, 0.4, 2.5, 0, 0.64, -0.85, paint);                         // doors and rear quarters
+    box(body, 1.66, 0.38, 1.6, 0, 0.63, 1.2, paint);                          // nose
+    box(body, 0.9, 0.26, 1.1, 0, 0.66, 1.2, 0x3f6b8f);                        // the six, long and narrow
+    P.fenderL = box(body, 0.1, 0.07, 1.0, 0.85, 0.8, 1.22, paint); P.fenderR = box(body, 0.1, 0.07, 1.0, -0.85, 0.8, 1.22, paint);
+    P.grille = new THREE.Group(); P.grille.position.set(0, 0.64, 2.02); body.add(P.grille);
+    box(P.grille, 1.6, 0.3, 0.06, 0, 0, 0, dark);
+    for (i = 0; i < 3; i++) box(P.grille, 0.7, 0.03, 0.03, 0, -0.08 + i * 0.08, 0.04, 0x8b8f92);
+    P.lightL = box(P.grille, 0.24, 0.14, 0.05, 0.6, 0.02, 0.04, new THREE.MeshBasicMaterial({ color: 0xf5ecc8 }));
+    P.lightR = box(P.grille, 0.24, 0.14, 0.05, -0.6, 0.02, 0.04, new THREE.MeshBasicMaterial({ color: 0xf5ecc8 }));
+    P.bumperF = box(body, 1.76, 0.13, 0.14, 0, 0.44, 2.1, dark); P.bumperR = box(body, 1.76, 0.13, 0.14, 0, 0.44, -2.14, dark);
+    P.brake = [box(body, 0.3, 0.1, 0.03, 0.6, 0.72, -2.11, new THREE.MeshBasicMaterial({ color: 0x5a0d0a })), box(body, 0.3, 0.1, 0.03, -0.6, 0.72, -2.11, new THREE.MeshBasicMaterial({ color: 0x5a0d0a }))];
+    var dent = mat(0x5a2418);
+    P.dentL = box(body, 0.05, 0.26, 1.1, 0.86, 0.64, -0.5, dent); P.dentR = box(body, 0.05, 0.26, 1.1, -0.86, 0.64, -0.5, dent);
+    P.cornerL = box(body, 0.3, 0.28, 0.3, 0.74, 0.64, -1.98, dent); P.cornerR = box(body, 0.3, 0.28, 0.3, -0.74, 0.64, -1.98, dent);
+    var hood = new THREE.Group(); hood.position.set(0, 0.84, 0.5); body.add(hood);
+    box(hood, 1.62, 0.05, 1.5, 0, 0.02, 0.75, paint);
+    var frame = new THREE.Group(); frame.position.set(0, 0.84, 0.48); frame.rotation.x = -0.75; body.add(frame);   // a raked windshield
+    box(frame, 1.5, 0.05, 0.05, 0, 0.62, 0, dark); box(frame, 0.05, 0.62, 0.05, 0.74, 0.31, 0, dark); box(frame, 0.05, 0.62, 0.05, -0.74, 0.31, 0, dark);
+    box(frame, 1.44, 0.58, 0.02, 0, 0.31, 0, mat(0x9fc4d6, { transparent: true, opacity: 0.22 }));
+    box(body, 1.5, 0.05, 1.0, 0, 1.3, -0.47, paint);                                      // roof
+    box(body, 0.05, 0.44, 0.07, 0.74, 1.08, -0.95, dark); box(body, 0.05, 0.44, 0.07, -0.74, 1.08, -0.95, dark);
+    var hatch = box(body, 1.5, 0.05, 1.22, 0, 1.08, -1.52, paint); hatch.rotation.x = -0.38;   // the long hatch down to the tail
+    box(hatch, 1.3, 0.02, 0.9, 0, 0.03, 0, mat(0x9fc4d6, { transparent: true, opacity: 0.3 }));
+    box(body, 1.72, 0.3, 0.06, 0, 0.7, -2.08, paint);                                     // tail panel
+    box(body, 1.5, 0.12, 0.1, 0, 0.82, 0.42, dark);                                       // dashboard
+    P.wheel = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.02, 6, 18), dark);
+    P.wheel.position.set(0.37, 0.94, 0.26); P.wheel.rotation.x = -0.3; body.add(P.wheel);
+    box(P.wheel, 0.28, 0.03, 0.02, 0, 0, 0, dark);
+    box(body, 0.46, 0.5, 0.12, 0.38, 0.86, -0.45, 0x2e2a26); box(body, 0.46, 0.5, 0.12, -0.38, 0.86, -0.45, 0x2e2a26);
+    box(body, 0.46, 0.1, 0.46, 0.38, 0.6, -0.2, 0x2e2a26); box(body, 0.46, 0.1, 0.46, -0.38, 0.6, -0.2, 0x2e2a26);
+    P.spare = box(body, 1.56, 0.05, 0.2, 0, 0.9, -2.04, dark);                            // the lip on the tail: it takes what the Jeep's spare takes
+    P.paint = paint;
+    P.snorkel = new THREE.Group(); body.add(P.snorkel); P.snorkel.visible = false;
+    P.skid = new THREE.Group(); body.add(P.skid); P.skid.visible = false;
+    P.pipe = new THREE.Group(); P.pipe.position.set(-0.5, 0.3, -1.5); body.add(P.pipe);
+    cyl(P.pipe, 0.04, 0.7, 0, 0, -0.35, 0x6f7479, null, 8).rotation.x = Math.PI / 2;
+    P.cracks = [[0.15, 0.36, 0.5, 0.5], [0.3, 0.26, 0.36, -0.7], [-0.05, 0.3, 0.45, 1.2], [0.22, 0.44, 0.28, 2.2], [-0.3, 0.26, 0.32, 0.2]].map(function (k) {
+      var m = box(frame, k[2], 0.014, 0.012, k[0], k[1], 0.02, new THREE.MeshBasicMaterial({ color: 0xf2f6f8 })); m.rotation.z = k[3]; m.visible = false; return m; });
+    var mudM = mat(0x4f3f2c);
+    P.mud = [[0.87, 0.52, -0.5, 0.9], [-0.87, 0.52, -0.9, 0.8], [0.87, 0.54, -1.4, 0.6], [-0.87, 0.5, -0.2, 0.7], [0.84, 0.54, 1.3, 0.7], [-0.84, 0.54, 1.1, 0.8], [0.87, 0.7, -0.8, 1.1], [-0.87, 0.72, -0.6, 1.2],
+      [0.84, 0.72, 1.2, 0.9], [-0.84, 0.7, 1.4, 0.6]].map(function (k, n) { var m = box(body, 0.03, n > 5 ? 0.16 : 0.22, k[3], k[0], k[1], k[2], mudM); m.visible = false; return m; });
+    P.mud.push(box(body, 1.5, 0.22, 0.03, 0, 0.62, -2.12, mudM)); P.mud[10].visible = false;
+    var wheels = [];
+    [[0.76, 1.22, true], [-0.76, 1.22, true], [0.76, -1.22, false], [-0.76, -1.22, false]].forEach(function (p) {
+      var pivot = new THREE.Group(), spin = new THREE.Group();
+      pivot.position.set(p[0], 0.31, p[1]); pivot.add(spin); car.add(pivot);
+      cyl(spin, 0.31, 0.22, 0, 0, 0, dark, null, 18).rotation.z = Math.PI / 2;
+      cyl(spin, 0.19, 0.24, 0, 0, 0, 0xc9ccd1, null, 8).rotation.z = Math.PI / 2;
+      wheels.push({ pivot: pivot, spin: spin, front: p[2], left: p[0] > 0 });
+    });
+    sc.add(car);
+    var shaft = cyl(sc, 0.05, 1.1, 0, 0.06, 0, 0x8b8f92); shaft.rotation.z = Math.PI / 2; shaft.visible = false;
+    return { group: car, body: body, hood: hood, wheels: wheels, shaft: shaft, P: P, kind: 'amx', hex: 0xa8452f,
+      B: { grilleZ: 2.02, bumpF: 2.1, bumpR: 2.14, bumpY: 0.44, fenderY: 0.8, spareY: 0.9, r: 0.31, eye: [0.37, 1.1, -0.3], look: [0.2, 0.95, 20], nose: 2.2 } };
+  }
+  function buildCar(sc, kind) {
+    if ((kind || CARID) === 'amx') return buildLiftback(sc);
     var car = new THREE.Group(), body = new THREE.Group(), paint = mat(0x566b3e), dark = mat(0x1d1f22), primer = mat(0x8b8f92), i, P = {};
     car.rotation.order = 'YXZ';
     car.add(body);
@@ -595,22 +659,23 @@ window.ShadetreeDrive = (function () {
     });
     sc.add(car);
     var shaft = cyl(sc, 0.05, 1.1, 0, 0.06, 0, 0x8b8f92); shaft.rotation.z = Math.PI / 2; shaft.visible = false;
-    return { group: car, body: body, hood: hood, wheels: wheels, shaft: shaft, P: P };
+    return { group: car, body: body, hood: hood, wheels: wheels, shaft: shaft, P: P, kind: 'jeep', hex: 0x566b3e,
+      B: { grilleZ: 1.63, bumpF: 1.83, bumpR: 1.83, bumpY: 0.55, fenderY: 0.95, spareY: 1.05, r: 0.38, eye: [0.38, 1.56, -0.5], look: [0.2, 1.3, 20], nose: 1.9 } };
   }
 
   // Bend the sheet metal to match the damage. zones = { front: 0..3, frontL, frontR, sideL, sideR, rear, rearL, rearR }.
   function applyDents(z) {
-    var P = W.car.P, f = z.front || 0, fl = z.frontL || 0, fr = z.frontR || 0, r = z.rear || 0, rl = z.rearL || 0, rr = z.rearR || 0;
-    P.bumperF.rotation.y = [0, 0.05, 0.12, 0.2][f] + (fl - fr) * 0.05; P.bumperF.position.z = 1.83 - [0, 0.03, 0.08, 0.15][f];
+    var P = W.car.P, B = W.car.B, f = z.front || 0, fl = z.frontL || 0, fr = z.frontR || 0, r = z.rear || 0, rl = z.rearL || 0, rr = z.rearR || 0;
+    P.bumperF.rotation.y = [0, 0.05, 0.12, 0.2][f] + (fl - fr) * 0.05; P.bumperF.position.z = B.bumpF - [0, 0.03, 0.08, 0.15][f];
     P.bumperF.rotation.z = (fl - fr) * 0.04;
-    P.grille.position.z = 1.63 - [0, 0, 0.07, 0.16][f]; P.grille.rotation.x = [0, 0, 0.07, 0.2][f];
+    P.grille.position.z = B.grilleZ - [0, 0, 0.07, 0.16][f]; P.grille.rotation.x = [0, 0, 0.07, 0.2][f];
     P.lightL.material.color.setHex(fl >= 2 || f >= 3 ? 0x2a2a2a : 0xf5ecc8); P.lightR.material.color.setHex(fr >= 2 || f >= 2 ? 0x2a2a2a : 0xf5ecc8);
-    P.fenderL.rotation.z = [0, 0.15, 0.38, 0.6][fl]; P.fenderL.position.y = 0.95 - [0, 0.02, 0.06, 0.1][fl]; P.fenderL.rotation.y = -fl * 0.06;
-    P.fenderR.rotation.z = -[0, 0.15, 0.38, 0.6][fr]; P.fenderR.position.y = 0.95 - [0, 0.02, 0.06, 0.1][fr]; P.fenderR.rotation.y = fr * 0.06;
+    P.fenderL.rotation.z = [0, 0.15, 0.38, 0.6][fl]; P.fenderL.position.y = B.fenderY - [0, 0.02, 0.06, 0.1][fl]; P.fenderL.rotation.y = -fl * 0.06;
+    P.fenderR.rotation.z = -[0, 0.15, 0.38, 0.6][fr]; P.fenderR.position.y = B.fenderY - [0, 0.02, 0.06, 0.1][fr]; P.fenderR.rotation.y = fr * 0.06;
     W.car.kink = -[0, 0, 0.05, 0.13][f];
     [[P.dentL, z.sideL || 0], [P.dentR, z.sideR || 0], [P.cornerL, rl], [P.cornerR, rr]].forEach(function (d) { d[0].visible = d[1] > 0; d[0].scale.set(1 + d[1] * 0.5, 0.7 + d[1] * 0.2, 0.6 + d[1] * 0.2); });
-    P.bumperR.rotation.y = -[0, 0.06, 0.14, 0.22][r] + (rr - rl) * 0.05; P.bumperR.position.z = -1.83 + [0, 0.03, 0.08, 0.14][r]; P.bumperR.rotation.z = (rl - rr) * 0.04;
-    P.spare.rotation.y = [0, 0.1, 0.25, 0.42][r]; P.spare.position.y = 1.05 - [0, 0.02, 0.07, 0.14][r];
+    P.bumperR.rotation.y = -[0, 0.06, 0.14, 0.22][r] + (rr - rl) * 0.05; P.bumperR.position.z = -B.bumpR + [0, 0.03, 0.08, 0.14][r]; P.bumperR.rotation.z = (rl - rr) * 0.04;
+    P.spare.rotation.y = [0, 0.1, 0.25, 0.42][r]; P.spare.position.y = B.spareY - [0, 0.02, 0.07, 0.14][r];
     W.car.wheels.forEach(function (w) {
       var lv = w.front ? (w.left ? fl : fr) : (w.left ? rl : rr);
       w.pivot.rotation.z = lv >= 3 ? (w.left ? -0.16 : 0.16) : 0;
@@ -619,8 +684,8 @@ window.ShadetreeDrive = (function () {
     var d = G ? G.dmg : {}, c = W.car;
     P.pipe.rotation.x = d.tailpipe ? 0.42 : 0; P.pipe.rotation.y = d.tailpipe ? 0.25 : 0;                  // crushed and hanging
     P.cracks.forEach(function (m, n) { m.visible = f >= 3 || (f >= 2 && n < 2); });
-    if (f >= 3) { P.bumperF.rotation.z += 0.24; P.bumperF.position.y = 0.44; } else P.bumperF.position.y = 0.55;   // one end let go
-    if (r >= 3) { P.bumperR.rotation.z += 0.2; P.bumperR.position.y = 0.46; } else P.bumperR.position.y = 0.55;
+    if (f >= 3) { P.bumperF.rotation.z += 0.24; P.bumperF.position.y = B.bumpY - 0.11; } else P.bumperF.position.y = B.bumpY;   // one end let go
+    if (r >= 3) { P.bumperR.rotation.z += 0.2; P.bumperR.position.y = B.bumpY - 0.09; } else P.bumperR.position.y = B.bumpY;
     c.toeL = d.tierodL ? 0.14 : 0; c.toeR = d.tierodR ? -0.14 : 0;                                         // a bent tie rod: that wheel points its own way
     c.wobF = !!d.wheelF; c.wobR = !!d.axleR;
     c.crab = d.frameF ? 0.04 : 0;                                                                          // bent frame horns: the body sits crooked on the axles
@@ -722,6 +787,11 @@ window.ShadetreeDrive = (function () {
     world.shell = buildYard(sc, world);
     world.cones = buildCones(sc);
     world.car = buildCar(sc);
+    if (CARS && CARS.order.length > 1) {
+      var pk = buildCar(sc, CARS.order.filter(function (id) { return id !== CARID; })[0]);
+      pk.group.position.set(-56.4, 0, 67.6); pk.group.rotation.y = Math.PI + 0.12;      // nose to the gate, inside the box the parts car used to fill
+      world.parked = pk;
+    }
     buildPlaces(sc, world);
     buildJumps(sc);
     buildNotch(sc, world);
@@ -813,7 +883,7 @@ window.ShadetreeDrive = (function () {
   function begin(host, o) {
     if (!W) W = build();
     var ctx = o.ctx, v8 = o.plan.cfg === 'v8', trans = D.transmissions[v8 ? ctx.build.transmission : ctx.vehicle.transmission] || { gears: [3, 1.7, 1, 0.75] };
-    var tcase = (D.transferCases || {})[ctx.vehicle.transferCase] || { low: 2.72 };
+    var tcase = (D.transferCases || {})[ctx.vehicle.transferCase] || { low: 2.72 }, pw = CARDEF.power || null;
     G = { host: host, o: o, plan: o.plan, fx: {}, inc: {}, order: [], keys: {}, said: {}, t: 0, last: 0, over: false, result: null, showWhy: false,
       x: START.x, z: START.z, y: 0, h: START.h, v: 0, pv: 0, steer: 0, dir: 1, hold: 0, thr: 0, lat: 0, slide: 0, spin: false, rpm: 0, gear: 0, drive: true, dragging: false, jam: false,
       low: false, slope: 0, tilt: 0, surf: 'yard', braking: false,
@@ -821,8 +891,8 @@ window.ShadetreeDrive = (function () {
       stage: 0, left: false, hits: 0, cones: 0, off: 0, wasOn: true, onSurface: true, lastHit: -9, offBend: false, stopT: 0, homeT: 0, endAt: 0,
       tm: {}, drip: 0, pool: 0, moved: 0, tasks: {}, trail: {}, dmg: {}, fresh: [], dent: {},
       sus: { h: 0, hv: 0, p: 0, pv: 0, r: 0, rv: 0 },
-      pt: { watts: (v8 ? 285 : 190) * 745.7, grip: v8 ? 5.6 : 3.8, mass: 1650, gears: trans.gears, axle: ctx.vehicle.axleRatio || 3.07, tire: ctx.vehicle.tireDiameter || 31,
-        cyl: v8 ? 8 : 6, lowRatio: tcase.low || 2.72 } };
+      pt: { watts: (pw ? pw.hp : v8 ? 285 : 190) * 745.7, grip: pw ? pw.grip : v8 ? 5.6 : 3.8, mass: pw ? pw.mass : 1650, gears: trans.gears, axle: ctx.vehicle.axleRatio || 3.07, tire: ctx.vehicle.tireDiameter || 31,
+        cyl: pw ? pw.cyl : v8 ? 8 : 6, lowRatio: tcase.low || 2.72 } };
     TASKS.forEach(function (t) { G.tasks[t[0]] = 'todo'; });
     TRAILTASKS.forEach(function (t) { G.trail[t[0]] = 'todo'; });
     o.plan.effects.forEach(function (e) { G.fx[e.id] = { cause: e.cause, known: e.known, part: e.part || null, dir: e.dir || 0 }; });
@@ -843,7 +913,7 @@ window.ShadetreeDrive = (function () {
     G.time = 0; G.lightsOn = false; G.rainOn = false; G.rain = 0; G.wet = 0; G.wxNext = 260 + Math.random() * 240; G.rolled = 0; G.rollA = 0; G.tipT = 0; G.righting = 0; G.hung = false;
     var Ub = o.upgrades || {}, car0 = W.car;
     car0.liftY = (Ub.lift ? 0.1 : 0) + (Ub.tires ? 0.045 : 0); car0.P.snorkel.visible = !!Ub.snorkel; car0.P.skid.visible = !!Ub.skid;
-    car0.wheels.forEach(function (w) { var s = Ub.tires ? 1.12 : 1; w.pivot.scale.setScalar(s); w.pivot.position.y = 0.38 * s; });
+    car0.wheels.forEach(function (w) { var s = Ub.tires ? 1.12 : 1; w.pivot.scale.setScalar(s); w.pivot.position.y = car0.B.r * s; });
     G.winch = null; G.towed = null; G.towT = 0; G.lap = null; G.hill = null; G.run = null; G.earned = 0; G.runs = 0; G.lastLap = 0;
     applyDents(G.dent);
     host.innerHTML = '<div class="drv"><div class="drv-canvas"></div>' +
@@ -856,7 +926,7 @@ window.ShadetreeDrive = (function () {
       '<div><span class="k">Coolant &deg;F</span><span class="v" data-g="temp">0</span></div>' +
       '<div class="lamps"><span class="lamp" data-g="cel">CHECK ENGINE</span><span class="lamp" data-g="oillamp">OIL</span><span class="lamp" data-g="lowlamp">4-LO</span></div></div>' +
       '<p class="drv-status" data-g="status" role="status"></p><p class="drv-radio"><button type="button" data-d="radioprev" aria-label="Previous station">&#9664;</button><span data-g="radio"></span><button type="button" data-d="radionext" aria-label="Next station">&#9654;</button><button type="button" data-d="radiotoggle">On / off</button></p></div>' +
-      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake &middot; L low range &middot; E winch &middot; F lights &middot; M weather &middot; G race &middot; J jump-off &middot; I ignition &middot; H horn &middot; R radio &middot; N time of day &middot; Enter CB &middot; V talk &middot; C camera &middot; B back on the road &middot; Esc end</div>' +
+      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake' + (CARDEF.lowRange === false ? '' : ' &middot; L low range') + ' &middot; E winch &middot; F lights &middot; M weather &middot; G race &middot; J jump-off &middot; I ignition &middot; H horn &middot; R radio &middot; N time of day &middot; Enter CB &middot; V talk &middot; C camera &middot; B back on the road &middot; Esc end</div>' +
       '<div class="drv-cb card" style="display:none"><div class="who sub"></div><div class="log"></div><input type="text" maxlength="140" placeholder="CB: Enter, type, Enter. Hold V to speak." aria-label="CB message"></div>' +
       '<div class="drv-place"></div><div class="drv-result"></div></div>';
     host.querySelector('.drv-canvas').appendChild(W.renderer.domElement);
@@ -940,7 +1010,7 @@ window.ShadetreeDrive = (function () {
     G.cbKey = '';
   }
   if (NET) {
-    NET.on('pos', function (d, id, name) { if (d) remote[id] = { x: Number(d.x) || 0, z: Number(d.z) || 0, y: Number(d.y) || 0, h: Number(d.h) || 0, v: clamp(Number(d.v) || 0, -40, 40), n: !!d.n, name: name, at: Date.now() }; });
+    NET.on('pos', function (d, id, name) { if (d) remote[id] = { x: Number(d.x) || 0, z: Number(d.z) || 0, y: Number(d.y) || 0, h: Number(d.h) || 0, v: clamp(Number(d.v) || 0, -40, 40), n: !!d.n, c: d.c === 'amx' ? 'amx' : 'jeep', name: name, at: Date.now() }; });
     NET.on('away', function (d, id) { delete remote[id]; });
     // The other driver's side of a collision: they felt it first and are telling us.
     NET.on('bump', function (d, id, name) {
@@ -994,9 +1064,9 @@ window.ShadetreeDrive = (function () {
     var now = Date.now(), k = 1 - Math.exp(-dt * 9), live = online();
     Object.keys(remote).forEach(function (id, n) {
       if (W.ghosts[id]) return;
-      var car = buildCar(W.scene), r = remote[id], done = false, hash = 0;
+      var r = remote[id], car = buildCar(W.scene, r.c), hash = 0;
       for (var i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-      car.group.traverse(function (m) { if (!done && m.material && m.material.color && m.material.color.getHex() === 0x566b3e) { m.material.color.setHex(TINTS[hash % TINTS.length]); done = true; } });
+      car.P.paint.color.setHex(TINTS[hash % TINTS.length]);
       W.ghosts[id] = { car: car, label: label(r.name), name: r.name, x: r.x, z: r.z, y: r.y, h: r.h };
     });
     Object.keys(W.ghosts).forEach(function (id) {
@@ -1104,6 +1174,7 @@ window.ShadetreeDrive = (function () {
   // The transfer case lever: only at a standstill, the way the real one wants it.
   function lowRange() {
     if (G.over) return;
+    if (CARDEF.lowRange === false) { status('No transfer case on this one. Rear-wheel drive is all there is.', ''); return; }
     if (Math.abs(G.v) > 0.5) { status('Stop first. The transfer case will not shift on the move.', 'warn'); return; }
     G.low = !G.low;
     status(G.low ? 'Low range: four-wheel drive, ' + G.pt.lowRatio + ' to 1.' : 'High range, rear-wheel drive.', '');
@@ -1689,7 +1760,7 @@ window.ShadetreeDrive = (function () {
     if (r.fresh.length) {
       html += '<h3>Damage to fix in the garage</h3>' + r.fresh.map(function (d) {
         return '<div class="v3d-row"><span class="badge ' + (d.cosmetic ? 'warning' : 'error') + '">' + (d.cosmetic ? ['', 'scuffed', 'bent', 'crushed'][d.level] : 'broken') + '</span><span class="g">' + esc(d.name) + '</span></div>';
-      }).join('') + '<p class="sub">It stays on the Jeep, and does what it does on every drive, until you repair it: Vehicle tab, click the part.</p>';
+      }).join('') + '<p class="sub">It stays on the ' + CARDEF.noun + ', and does what it does on every drive, until you repair it: Vehicle tab, click the part.</p>';
     }
     if (r.heat && !hide) html += '<p class="sub">That was a heat cycle. Joints torqued before it have relaxed.</p>';
     html += '<p class="sub">' + (r.towed ? 'Towed home. ' : '') + 'Shop time ' + clock(r.minutes) + ' added to the job.</p><div class="actions">' +
@@ -1705,7 +1776,7 @@ window.ShadetreeDrive = (function () {
     var f = fwd(), cam = W.camera, yard = clamp((G.z - 52) / 8, 0, 1) * (inside(LOT, G.x, G.z, 3) ? 1 : 0);
     if (G.cam === 'dash') {
       W.car.group.updateMatrixWorld(true);
-      var eye = W.car.body.localToWorld(new THREE.Vector3(0.38, 1.56, -0.5)), look = W.car.body.localToWorld(new THREE.Vector3(0.2, 1.3, 20));
+      var eye = W.car.body.localToWorld(new THREE.Vector3().fromArray(W.car.B.eye)), look = W.car.body.localToWorld(new THREE.Vector3().fromArray(W.car.B.look));
       cam.position.copy(eye); cam.lookAt(look);
     } else {
       var dist = 6 - yard * 0.8, high = 2.7 + yard * 5.4;
@@ -1728,7 +1799,7 @@ window.ShadetreeDrive = (function () {
     c.group.rotation.set(-Math.atan(G.slope), G.h, Math.atan(G.tilt) + G.rollA);
     c.body.rotation.z = S.r; c.body.rotation.x = S.p; c.body.position.y = S.h + (G.dragging ? -0.06 : 0) + (c.liftY || 0);
     c.wheels.forEach(function (w) {
-      w.spin.rotation.x += (G.spin && !w.front ? G.dir * 14 : G.v / 0.38) * dt;
+      w.spin.rotation.x += (G.spin && !w.front ? G.dir * 14 : G.v / c.B.r) * dt;
       var wob = (w.front ? c.wobF && w.left : c.wobR && !w.left) ? 0.09 * Math.sin(w.spin.rotation.x) : 0;       // a bent rim or axle shaft wobbles as it turns
       w.pivot.rotation.y = (w.front ? G.steer + (w.left ? c.toeL || 0 : c.toeR || 0) : 0) + wob;
     });
@@ -1737,7 +1808,7 @@ window.ShadetreeDrive = (function () {
     if (G.winch) { var lp = W.line.geometry.attributes.position; lp.setXYZ(0, G.x + f.x * 1.9, G.y + 0.72, G.z + f.z * 1.9); lp.setXYZ(1, G.winch.x, ground(G.winch.x, G.winch.z) + 0.9, G.winch.z); lp.needsUpdate = true; }
     if (G.muddy !== c.muddyShown) {
       c.muddyShown = G.muddy;
-      c.P.paint.color.setHex(0x566b3e).lerp(new THREE.Color(0x5a4a36), G.muddy * 0.7);
+      c.P.paint.color.setHex(c.hex).lerp(new THREE.Color(0x5a4a36), G.muddy * 0.7);
       c.P.mud.forEach(function (m, n) { m.visible = G.muddy > 0.06 + n * 0.085; });
     }
     c.P.wheel.rotation.z = -G.steer * 5;
@@ -1841,7 +1912,7 @@ window.ShadetreeDrive = (function () {
     if (online()) {
       NET.setCb(hasCb());
       var nowT = Date.now();
-      if (nowT - G.sentAt > 100 && !G.over) { G.sentAt = nowT; NET.send('pos', { x: Math.round(G.x * 100) / 100, z: Math.round(G.z * 100) / 100, y: Math.round(G.y * 100) / 100, h: Math.round(G.h * 1000) / 1000, v: Math.round(G.v * 10) / 10, n: G.night && lightsWork() }); }
+      if (nowT - G.sentAt > 100 && !G.over) { G.sentAt = nowT; NET.send('pos', { x: Math.round(G.x * 100) / 100, z: Math.round(G.z * 100) / 100, y: Math.round(G.y * 100) / 100, h: Math.round(G.h * 1000) / 1000, v: Math.round(G.v * 10) / 10, n: G.night && lightsWork(), c: CARID }); }
     }
     showCb();
     if (RADIO) { var pw = carPower(); RADIO.power(pw); RADIO.reception(0.12 + 0.88 * clamp(G.y / (HILL.h * 0.92), 0, 1));   // the far-off station comes in as you climb
@@ -1853,7 +1924,7 @@ window.ShadetreeDrive = (function () {
     put(e.temp, dead || flick ? '--' : Math.round(G.temp), 'v' + (!dead && G.temp > 230 ? ' hot' : ''));
     put(e.cel, 'CHECK ENGINE', 'lamp' + (on && (G.tm.cel || 0) > 2.5 ? ' on' : ''));
     put(e.oillamp, 'OIL', 'lamp' + (!dead && (G.eng === 'crank' || (on && G.psi < 12)) ? ' on red' : ''));
-    put(e.lowlamp, '4-LO', 'lamp' + (G.low ? ' on' : ''));
+    put(e.lowlamp, CARDEF.lowRange === false ? '' : '4-LO', 'lamp' + (G.low ? ' on' : ''));
     if (G.status && G.t > G.status.until) G.status = null;
     if (G.say && G.t > G.say.until && !G.over) G.say = null;
     var hint = G.eng === 'crank' ? 'Cranking…' : G.eng === 'off' ? 'Engine off. Press I to start it.' : !G.over && G.started && (G.eng === 'dead' || !G.drive) ? 'Going nowhere. Press Esc to end the drive.' : '';

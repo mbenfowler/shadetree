@@ -16,6 +16,7 @@ window.ShadetreeView = (function () {
   if (!D.mockup || !D.mockup.checks.length) MODES = MODES.filter(function (m) { return m[0] !== 'mock'; });   // nothing to mock up when the same engine goes back
   if (!E.socketById(view.tool.socket) && E.SOCKETS.length) view.tool.socket = E.SOCKETS[1].id;
   var CAR = D.car || { id: 'jeep', name: 'Jeep', short: 'Jeep', noun: 'Jeep' };
+  var TRUCK = CAR.id === 'jeep' ? 'truck' : 'car';   // what a customer leaves: something like yours
   var LINKCOLOR = { plug: 0x3fbf7f, hose: 0x3f86c9, fuel: 0xd04a3a, power: 0xe6c530, ground: 0xb07a40, cable: 0xc9ccd1 };
   var NOTE = 'Schematic only: shapes and positions are approximate. Drag to orbit, scroll to zoom, right-drag to pan.';
   var SCENES = { vehicle: { label: 'Whole vehicle', cam: [118, 78, 132], target: [5, 26, 0], center: [5, 20, 0], spread: 42 },
@@ -602,7 +603,7 @@ window.ShadetreeView = (function () {
   // What Walt says when the Jeep comes back, going by the state of it.
   function waltReturn(res) {
     var n = (res.fresh || []).length, pick = function (a) { return a[Math.floor(Math.random() * a.length)]; };
-    if (res.towed) return pick(['I have towed that Jeep more miles than you have driven it.', 'The tow truck knows the way by itself now.']);
+    if (res.towed) return pick(['I have towed that ' + CAR.noun + ' more miles than you have driven it.', 'The tow truck knows the way by itself now.']);
     if (res.rolls) return pick(['There is grass in the roll bar. And the door. And, somehow, the glovebox.', 'It has two sides and a top. You only want the wheels on the ground.']);
     if (n >= 3) return pick(['What did you hit? No. What did you NOT hit?', 'I can hear it ticking from here. Bring it in, we will make a list.']);
     if (n) return pick(['What did you hit?', 'That was straight when it left. It is on the Damage to repair card now. You can fix it yourself for the price of the part.']);
@@ -1199,19 +1200,19 @@ window.ShadetreeView = (function () {
     return line;
   }
   function custStrip(a) {
-    return '<div class="card v3d-cust"><p class="sub">' + esc(a.who) + '&rsquo;s ' + (a.bench ? 'engine' : 'truck') + '</p><p>&ldquo;' + esc(a.says) + '&rdquo;</p>' +
-      '<p class="sub">' + (a.share.found ? 'Cause found. The repair is on the job card.' : 'You are looking for the cause. Click parts on the ' + (a.bench ? 'engine' : 'truck') + ' to look them over; press This is the cause on the one you blame.') + '</p>' +
+    return '<div class="card v3d-cust"><p class="sub">' + esc(a.who) + '&rsquo;s ' + (a.bench ? 'engine' : TRUCK) + '</p><p>&ldquo;' + esc(a.says) + '&rdquo;</p>' +
+      '<p class="sub">' + (a.share.found ? 'Cause found. The repair is on the job card.' : 'You are looking for the cause. Click parts on the ' + (a.bench ? 'engine' : TRUCK) + ' to look them over; press This is the cause on the one you blame.') + '</p>' +
       '<div class="actions"><button type="button" data-v="deselect">Back to the job card</button></div></div>';
   }
   function custHtml() {
     var c = api.cust(), a = c.active;
     if (!working()) return '';
-    if (a && view.scene !== (a.bench ? 'bench' : 'vehicle')) return '<div class="card v3d-cust"><p>' + esc(a.who) + '&rsquo;s ' + (a.bench ? 'engine is on the bench' : 'truck is in the bay') + '.</p><div class="actions"><button type="button" class="primary" data-v="scene" data-id="' + (a.bench ? 'bench' : 'vehicle') + '">Go to it</button></div></div>';
+    if (a && view.scene !== (a.bench ? 'bench' : 'vehicle')) return '<div class="card v3d-cust"><p>' + esc(a.who) + '&rsquo;s ' + (a.bench ? 'engine is on the bench' : TRUCK + ' is in the bay') + '.</p><div class="actions"><button type="button" class="primary" data-v="scene" data-id="' + (a.bench ? 'bench' : 'vehicle') + '">Go to it</button></div></div>';
     if (!a && view.scene !== 'vehicle') return '';
     if (a) {
       var sh = a.share, fixRow = !a.bench || !sh.found ? '' : '<div class="v3d-row">' + badge(a.joint.left ? 'ready' : 'done', (a.joint.qty - a.joint.left) + ' / ' + a.joint.qty) + '<span class="g"><b>' + esc(a.cause) + '.</b><br>' + esc(a.how) + '</span><button type="button" class="primary" data-v="group" data-id="' + esc(a.bench) + '">Go</button></div>' +
         '<div class="actions"><button type="button" data-v="custwalt">Have Walt do it (no repair share)</button></div>';
-      return '<div class="card v3d-cust"><h2 class="v3d-name">' + esc(a.who) + '&rsquo;s ' + (a.bench ? 'engine is on the bench' : 'truck is in the bay') + '</h2><p>&ldquo;' + esc(a.says) + '&rdquo;</p>' +
+      return '<div class="card v3d-cust"><h2 class="v3d-name">' + esc(a.who) + '&rsquo;s ' + (a.bench ? 'engine is on the bench' : TRUCK + ' is in the bay') + '</h2><p>&ldquo;' + esc(a.says) + '&rdquo;</p>' +
         '<p class="sub">' + (a.bench ? 'A 5.3 on the stand, like yours.' : 'Same chassis as yours.') + ' The bill is $' + a.bill + '. Your cut so far:</p>' +
         '<div class="v3d-row">' + badge('done', '10%') + '<span class="g">For taking it on</span></div>' +
         '<div class="v3d-row">' + badge(sh.found ? (sh.told ? 'locked' : 'done') : 'ready', (sh.found ? '' : 'up to ') + sh.diag + '%') + '<span class="g">Finding the cause' + (sh.told ? ': Walt told you' : sh.wrong ? ': ' + sh.wrong + ' wrong ' + (sh.wrong === 1 ? 'guess' : 'guesses') : sh.found ? ': found it yourself' : '') + '</span></div>' +
@@ -1222,7 +1223,7 @@ window.ShadetreeView = (function () {
       (c.next > 0 ? ' ' + c.next + ' more ' + (c.next === 1 ? 'job' : 'jobs') + ' and he trusts you with harder ones.' : '') + (c.done ? ' Jobs done: ' + c.done + ', $' + c.earned + ' earned.' : '') + '</p>';
     if (!c.offers.length) return head + '<p>Nobody is waiting. Somebody will be in once you have been out for a drive, or put twenty minutes into your own ' + esc(CAR.noun) + '.</p></div>';
     return head + c.offers.map(function (o, i) {
-      return '<div class="v3d-offer"><p><b>' + esc(o.who) + '</b> left ' + (o.bench ? 'an engine on the stand.' : 'a truck.') + ' The bill will be $' + o.bill + '.</p><p>&ldquo;' + esc(o.says) + '&rdquo;</p>' +
+      return '<div class="v3d-offer"><p><b>' + esc(o.who) + '</b> left ' + (o.bench ? 'an engine on the stand.' : 'a ' + TRUCK + '.') + ' The bill will be $' + o.bill + '.</p><p>&ldquo;' + esc(o.says) + '&rdquo;</p>' +
         '<div class="actions"><button type="button" class="primary" data-v="custtake" data-id="' + i + '">Take the job</button></div></div>';
     }).join('') + '<p class="sub">You get 10% for taking it on, up to 40% more for finding the cause yourself (10 less for every wrong guess, nothing if you ask), and 50% more for doing the repair yourself.</p></div>';
   }

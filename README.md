@@ -34,6 +34,16 @@ To correct or confirm a spec, edit the file in `data/`, then set `verified: true
 | `js/drive.js` | The driving test: yard, garage, road and the Jeep |
 | `vendor/` | three.js r147 (MIT licence), kept locally so the app works offline |
 | `tests/run.js` | Logic tests: `node tests/run.js` |
+| `data/amx/` | The second car, a 1980 Spirit AMX with the 258 six: the same five files in the same shape |
+| `data/cars.js` | The cars in the garage. Whichever is in the bay becomes the data the rest of the game reads |
+
+## Two cars
+
+Every garage has both cars. The Garage tab has a card, **The cars**, with a button that brings the other one into the bay; each car keeps its own progress, damage and findings. The one you are not working on is parked out front: on the apron seen through the shop door, and beside the shop when you drive.
+
+The Jeep's job is the V8 swap. The AMX's job is its own engine: the six comes out, is resealed on the stand from the head gasket down, and goes back in. It has inch sockets, a carburetor, a distributor to time and no transfer case. Nothing about the AMX has been checked against its manual yet: `node tools/lookup.js amx` writes `LOOKUP-AMX.md`, the list of figures to check, and the same list is on the Data check tab when the AMX is in the bay.
+
+A third car is a new folder of the same five files and one line in `data/cars.js`, plus a body for the driving world in `js/drive.js`.
 
 ## Content rules
 

@@ -3,7 +3,9 @@
 (function (root) {
   var AUTO = { 'build.transmission': 'tf904' }, MANUAL = { 'build.transmission': 'sr4' };
   var data = {
-    car: { id: 'amx', name: '1980 Spirit AMX', short: 'AMX', noun: 'car', title: '1980 Spirit AMX, 258 six: out, resealed, back in',
+    car: { id: 'amx', name: '1980 Spirit AMX', short: 'AMX', noun: 'car', lowRange: false,
+      power: { hp: 110, grip: 3.4, mass: 1270, cyl: 6 },   // GAME FEEL, not a specification
+      title: '1980 Spirit AMX, 258 six: out, resealed, back in',
       twoPlaces: 'Everything between the engine and the car is undone here. Once the six is out it goes on the stand, where it comes apart and goes back together on new gaskets.' },
     transmissions: {
       sr4: { name: 'Four-speed manual', type: 'manual', gears: [4.07, 2.39, 1.49, 1.00] },

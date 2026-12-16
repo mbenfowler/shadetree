@@ -982,4 +982,59 @@ test('road repairs: a job strips the old part, fits the new one, and closes only
   assert(!fin.jobs.tierod && !fin.bolts.x1.tienuts);
 });
 
+// ---------- the second car ----------
+globalThis.Shadetree = E;
+globalThis.SwapData = data;
+['platform', 'steps', 'model', 'bench', 'drive'].forEach((f) => require('../data/amx/' + f + '.js'));
+const cars = require('../data/cars.js');
+const A = cars.data.amx;
+function amxState() { return { profile: clone(A.defaultProfile), done: {}, bolts: {}, checks: {}, phys: { off: {}, wasOff: {}, flags: {}, gasket: {}, links: {}, tags: {} }, damage: {}, mishaps: [], heat: {}, yard: {} }; }
+
+test('two cars: each is a whole data set, and the Jeep is untouched by the other', () => {
+  assert.deepStrictEqual(cars.order, ['jeep', 'amx']);
+  assert.strictEqual(cars.data.jeep.steps, data.steps);
+  assert(A.steps !== data.steps && A.modelParts !== data.modelParts);
+  assert.strictEqual(A.mentor, data.mentor, 'Walt is shared');
+  assert(A.drive.effects.nomove, 'what a fault does on the road is shared');
+  assert.strictEqual(A.car.id, 'amx');
+});
+
+test('AMX: every fastener has a home on the model, a socket, and the right number of bolts', () => {
+  cars.useSockets(E, 'amx');
+  try {
+    ['sr4', 'tf904'].forEach((tr) => {
+      const p = clone(A.defaultProfile); p.build.transmission = tr;
+      const ctx = E.buildContext(p, A), steps = E.activeSteps(ctx, A.steps, true);
+      assert(steps.length >= 35, tr + ': ' + steps.length + ' steps');
+      steps.forEach((s) => s.fasteners.forEach((g) => {
+        assert(g.socket && E.socketById(g.socket), s.id + '/' + g.id + ' has no socket in this car\'s set');
+        if (s.id !== 'x1') assert(E.boltHost(A, s.id, g.id, ctx), s.id + '/' + g.id + ' is on no part (' + tr + ')');
+      }));
+    });
+    A.modelParts.forEach((p) => (p.bolts || []).forEach((b) => {
+      const st = A.steps.find((s) => s.id === b.step), g = st && st.fasteners.find((f) => f.id === b.group);
+      assert(g, p.id + ' points at ' + b.step + '/' + b.group + ', which is not in the plan');
+      assert.strictEqual(b.place.reduce((n, pl) => n + pl.count, 0), g.qty, p.id + ' ' + b.group);
+    }));
+    A.steps.forEach((s) => (s.requires || []).forEach((r) => assert(A.steps.some((x) => x.id === r), s.id + ' requires ' + r)));
+  } finally { cars.useSockets(E, 'jeep'); }
+});
+
+test('AMX: nothing is checked yet, and an untouched car drives clean', () => {
+  const ctx = E.buildContext(A.defaultProfile, A), st = amxState();
+  const items = E.lookupItems(A);
+  assert(items.length > 30 && items.every((x) => !x.item.verified));
+  const dc = E.driveCheck(ctx, A, st);
+  assert(dc.clean, 'as it came, it drives: ' + dc.items.map((i) => i.id).join(','));
+  assert.strictEqual(E.projectIssues(ctx, A, st).length, 0);
+});
+
+test('AMX: with the engine out there is nothing to drive', () => {
+  const ctx = E.buildContext(A.defaultProfile, A), st = amxState();
+  E.activeSteps(ctx, A.steps, true).filter((s) => s.phase === 'A' || s.phase === 'C').forEach((s) => { st.done[s.id] = true; });
+  st.phys.off['s-engine'] = true; st.phys.wasOff['s-engine'] = true;
+  const dc = E.driveCheck(ctx, A, st);
+  assert(!dc.clean);
+});
+
 console.log('\n' + passed + ' tests passed');
