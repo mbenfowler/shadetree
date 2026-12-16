@@ -1080,8 +1080,9 @@ window.ShadetreeView = (function () {
       wreck += '<div class="v3d-row">' + badge(x.cosmetic ? 'warning' : 'failed', x.cosmetic ? ['', 'scuffed', 'bent', 'crushed'][x.level] : 'broken') + '<span class="g">' + esc(x.name) +
         (x.risk ? '<br><span class="sub">' + esc(x.risk) + '</span>' : '') + '</span><button type="button" data-v="fixdamage" data-id="' + esc(x.id) + '">Repair &middot; ' + clock(x.minutes) + ' &middot; $' + x.cost + '</button></div>';
     });
-    var blame = sym && !sym.solved ? '<div class="v3d-diag"><p><strong>Symptom:</strong> ' + esc(sym.symptom) + '</p><div class="actions"><button type="button" class="primary" data-v="blame">This is the cause</button>' +
-      '<button type="button" data-v="diagcancel">Stop looking</button></div></div>' : '';
+    var cu = api.cust().active;
+    var blame = sym && !sym.solved ? '<div class="v3d-diag"><p><strong>' + (cu ? 'Is this what is wrong?' : 'Symptom:') + '</strong> ' + (cu ? 'If you think the ' + esc(lower(part.name)) + ' is behind the complaint, say so. A wrong guess costs you 10% of the bill.' : esc(sym.symptom)) + '</p><div class="actions"><button type="button" class="primary" data-v="blame">This is the cause</button>' +
+      (cu ? '<button type="button" data-v="deselect">No, look elsewhere</button>' : '<button type="button" data-v="diagcancel">Stop looking</button>') + '</div></div>' : '';
     var hand = '';
     if (working() && present(part, snap)) {
       if (part.gasket) {
@@ -1169,6 +1170,11 @@ window.ShadetreeView = (function () {
       : sh.wrong ? 'Fixed right. But ' + sh.wrong + ' wrong ' + (sh.wrong === 1 ? 'guess' : 'guesses') + ' is the customer paying for you to learn. $' + x.pay + '.' : '$' + x.pay + '. Good work.');
     return line;
   }
+  function custStrip(a) {
+    return '<div class="card v3d-cust"><p class="sub">' + esc(a.who) + '&rsquo;s truck</p><p>&ldquo;' + esc(a.says) + '&rdquo;</p>' +
+      '<p class="sub">' + (a.share.found ? 'Cause found. The repair is on the job card.' : 'You are looking for the cause. Click parts on the truck to look them over; press This is the cause on the one you blame.') + '</p>' +
+      '<div class="actions"><button type="button" data-v="deselect">Back to the job card</button></div></div>';
+  }
   function custHtml() {
     var c = api.cust(), a = c.active, o = c.offer;
     if (view.scene !== 'vehicle' || !working()) return '';
@@ -1209,11 +1215,12 @@ window.ShadetreeView = (function () {
     jobFirst = {};
     D.modelParts.forEach(function (p) { names[p.id] = p.name; });
     if (syms.length) {
-      html += '<div class="card"><h2 class="v3d-name">' + (api.cust().active ? 'The complaint' : 'From the last drive') + '</h2><p class="sub">' + (api.cust().active ? 'This is all the customer could tell you. Pick it,' : 'This is what you noticed. Nobody told you why. Pick one,') + ' click the part on the Jeep you think is behind it, then press This is the cause. A wrong guess is fifteen minutes spent on a part that is fine.</p>' +
+      html += '<div class="card"><h2 class="v3d-name">' + (api.cust().active ? 'Find the cause' : 'From the last drive') + '</h2><p class="sub">' + (api.cust().active ? 'That is all the customer could tell you. Click the part on the truck you think is behind it, then press This is the cause. Every wrong guess takes 10% of the bill off your cut.</p>' : 'This is what you noticed. Nobody told you why. Pick one, click the part on the Jeep you think is behind it, then press This is the cause. A wrong guess is fifteen minutes spent on a part that is fine.</p>') +
         syms.map(function (s, i) {
           if (s.solved) return '<div class="v3d-row">' + badge(s.told ? 'locked' : 'done', s.told ? 'told' : 'found') + '<span class="g">' + esc(s.symptom) + '<br><span class="sub">' + esc(names[s.part] || '') + ': ' + esc(s.cause) + '</span></span></div>';
-          return '<div class="v3d-row' + (view.diag === i ? ' active' : '') + '">' + badge('warning', view.diag === i ? 'looking' : 'open') + '<span class="g">' + esc(s.symptom) + '</span>' +
-            '<button type="button" data-v="diag" data-id="' + i + '">Find it</button><button type="button" data-v="asksym" data-id="' + i + '">Ask ' + esc((D.mentor || {}).name || 'him') + '</button></div>';
+          if (api.cust().active) return '<div class="actions"><button type="button" data-v="asksym" data-id="' + i + '">Ask ' + esc((D.mentor || {}).name || 'him') + ' what it is (lose the 40%)</button></div>';
+          return '<div class="v3d-row v3d-sym' + (view.diag === i ? ' active' : '') + '">' + badge('warning', view.diag === i ? 'looking' : 'open') + '<span class="g">' + esc(s.symptom) + '</span>' +
+            '<span class="v3d-symacts"><button type="button" data-v="diag" data-id="' + i + '">Find it</button><button type="button" data-v="asksym" data-id="' + i + '">Ask ' + esc((D.mentor || {}).name || 'him') + '</button></span></div>';
         }).join('') + '</div>';
     }
     if (snap.damage.length) {
@@ -1226,7 +1233,9 @@ window.ShadetreeView = (function () {
   }
   function panelHtml(snap) {
     if (view.mode === 'mock') return mockCard(snap);
-    var html = '', part = view.selected ? partById(view.selected) : null, inJob = Object.keys(snap.st.jobs || {}).length > 0;
+    var html = '', part = view.selected ? partById(view.selected) : null, inJob = Object.keys(snap.st.jobs || {}).length > 0, cu = api.cust().active;
+    if (cu && !cu.share.found && view.scene === 'vehicle' && working()) view.diag = 0;      // with a customer's truck in the bay you are always looking for the cause, until it is found
+    if (cu && part && !inJob && view.scene === 'vehicle') html += custStrip(cu);            // a part is open: keep the job in sight, and a way back to it
     if (view.scene === 'vehicle' && working() && part && inJob) html += (api.cust().active ? custHtml() : '') + aftermathHtml(snap) + upgradesHtml(snap);       // a repair in hand stays in view while you are on its bolts
     if (part) html += partCard(part, snap);
     if (view.scene === 'vehicle' && !part && !api.cust().active) {

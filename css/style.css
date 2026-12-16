@@ -223,6 +223,10 @@ svg.bolts g.ro { cursor: default; }
 /* the shop gets the whole window */
 body.cust #tabs [data-tab]:not([data-tab="vehicle"]) { display: none; }
 .v3d-cust { border-left: 3px solid #f0a030; }
+.v3d-cust p { margin: 0 0 6px; }
+.v3d-row.v3d-sym { flex-wrap: wrap; }
+.v3d-row.v3d-sym .g { flex: 1 1 150px; }
+.v3d-symacts { display: flex; gap: 6px; margin-left: auto; }
 body.shop header { padding: 5px 16px; }
 body.shop h1 { font-size: 17px; }
 body.shop #subtitle { font-size: 13px; }
