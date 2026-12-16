@@ -13,7 +13,10 @@ window.ShadetreeView = (function () {
     group: null, pulled: {}, hidden: {}, cams: {}, toast: null, report: null, showCauses: false,
     tool: { type: 'ratchet', socket: '10', setting: 18, unit: 'lb-ft', ext: false }, predrive: null, askWalt: false, driving: false, diag: null, say: null, tipIdx: {}, seen: {}, run: null, sound: true };
   var MODES = [['before', 'As it sits'], ['now', 'Right now'], ['mock', 'Mock-up'], ['after', 'Finished']];
-  var LINKCOLOR = { plug: 0x3fbf7f, hose: 0x3f86c9, fuel: 0xd04a3a, power: 0xe6c530, ground: 0xb07a40 };
+  if (!D.mockup || !D.mockup.checks.length) MODES = MODES.filter(function (m) { return m[0] !== 'mock'; });   // nothing to mock up when the same engine goes back
+  if (!E.socketById(view.tool.socket) && E.SOCKETS.length) view.tool.socket = E.SOCKETS[1].id;
+  var CAR = D.car || { id: 'jeep', name: 'Jeep', short: 'Jeep', noun: 'Jeep' };
+  var LINKCOLOR = { plug: 0x3fbf7f, hose: 0x3f86c9, fuel: 0xd04a3a, power: 0xe6c530, ground: 0xb07a40, cable: 0xc9ccd1 };
   var NOTE = 'Schematic only: shapes and positions are approximate. Drag to orbit, scroll to zoom, right-drag to pan.';
   var SCENES = { vehicle: { label: 'Whole vehicle', cam: [118, 78, 132], target: [5, 26, 0], center: [5, 20, 0], spread: 42 },
     bench: { label: 'Engine on the bench', cam: [78, 50, -44], target: [37, 28, 0], center: [37, 27, 0], spread: 13 } };
@@ -57,8 +60,11 @@ window.ShadetreeView = (function () {
   function clock(min) { min = Math.round(min); return (min >= 60 ? Math.floor(min / 60) + ' h ' : '') + (min % 60) + ' min'; }
   function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
+  // A car whose own engine goes on the stand has nothing there until it has come out.
+  function benchEmpty(snap) { return view.scene === 'bench' && !!D.benchWhen && !api.cust().active && !E.matches(D.benchWhen, { done: snap.done }); }
   function present(part, snap) {
     if (sceneOf(part) !== view.scene) return false;
+    if (benchEmpty(snap) && part.id !== 'e-cradle') return false;   // this car's own engine is still in it
     if (view.mode === 'mock') {   // the bare bay with the new engine hanging in it
       return E.matches(part.when, snap.ctx) && (D.mockup.shows.indexOf(part.id) !== -1 || (!!part.stock && !part.removedBy));
     }
@@ -233,6 +239,21 @@ window.ShadetreeView = (function () {
   var EYE = { stand: 64, crouch: 34, creeper: 10 }, PACE = { stand: 72, crouch: 38, creeper: 32 }, REACH = 62;
   var NOTE_FOOT = 'W A S D to walk, drag to look. C crouches, X gets you on the creeper. You can only work on what you can reach.';
   var feet = { x: 118, z: 46, yaw: Math.PI / 2 + 0.4, pitch: -0.1, stance: 'stand', y: 64, placed: false, keys: {} };
+  // The car that is not in the bay, as it was left, parked on the apron outside the door.
+  function buildParked(scene) {
+    var o = api && api.otherCar ? api.otherCar() : null;
+    if (!o) return null;
+    var g = new THREE.Group(), ctx = E.buildContext(o.state.profile, o.data), done = o.state.done || {}, off = (o.state.phys || {}).off || {};
+    o.data.modelParts.forEach(function (part) {
+      if ((part.scene || 'vehicle') !== 'vehicle' || /^r-/.test(part.id)) return;
+      if (!E.partVisible(part, 'now', ctx, done, {}) || off[part.id]) return;
+      part.shapes.forEach(function (sh) { var m = makeMesh(sh); m.userData.parked = o.id; g.add(m); });
+    });
+    g.position.set(ROOM.x1 + 150, 0, -64);
+    g.rotation.y = 0.62;
+    scene.add(g);
+    return g;
+  }
   function underCar(x, z) { return view.scene === 'vehicle' ? x > -74 && x < 78 && Math.abs(z) < 36 : Math.hypot(x - 37, z) < 24; }
   function blocked(x, z) {
     var m = 9, A = Math.abs(z);
@@ -402,6 +423,7 @@ window.ShadetreeView = (function () {
     sun.position.set(120, 200, 90);
     scene.add(sun);
     var shop = buildShop(scene);
+    var parked = buildParked(scene);
 
     var groups = {}, pickable = [], bolts = [], links = [];
     D.modelParts.forEach(function (part) {
@@ -700,7 +722,8 @@ window.ShadetreeView = (function () {
     if (cuB && cuB.bench && !cuB.share.found) { toast('Find the cause first. Then put a wrench on it.', 'bad'); sfx('deny'); return refresh(); }
     if (cuB && (cuB.bench ? hostId !== cuB.part : b.step !== 'x1')) { toast('Leave that alone. The customer is paying for one thing.', 'bad'); sfx('deny'); return refresh(); }
     introduce(snap, b.step, g);
-    var above = (part.under || []).map(partById).filter(function (p) { return p && isOn(p, snap); })[0];
+    var hs = hostOf(b.step, b.group), loose = !!hs && hs.spec.holds === false;   // a plug or a drain: on the part, but nothing that covers the part covers it
+    var above = loose ? null : (part.under || []).map(partById).filter(function (p) { return p && isOn(p, snap); })[0];
     if (above) { toast('The ' + lower(above.name) + ' is in the way.', 'bad'); return refresh(); }
     if (snap.off[hostId] && tool.type !== 'oil') {
       if (!snap.st.smart) { toast('The ' + lower(part.name) + ' is set aside. Refit it first.', 'bad'); return refresh(); }
@@ -1197,7 +1220,7 @@ window.ShadetreeView = (function () {
     }
     var head = '<div class="card v3d-cust"><h2 class="v3d-name">Customer work</h2><p class="sub">' + ['', 'Walt hands you the simple ones for now.', 'Walt gives you most of what comes in.', 'Walt gives you anything that comes through the door.'][c.tier] +
       (c.next > 0 ? ' ' + c.next + ' more ' + (c.next === 1 ? 'job' : 'jobs') + ' and he trusts you with harder ones.' : '') + (c.done ? ' Jobs done: ' + c.done + ', $' + c.earned + ' earned.' : '') + '</p>';
-    if (!c.offers.length) return head + '<p>Nobody is waiting. Somebody will be in once you have been out for a drive, or put twenty minutes into your own Jeep.</p></div>';
+    if (!c.offers.length) return head + '<p>Nobody is waiting. Somebody will be in once you have been out for a drive, or put twenty minutes into your own ' + esc(CAR.noun) + '.</p></div>';
     return head + c.offers.map(function (o, i) {
       return '<div class="v3d-offer"><p><b>' + esc(o.who) + '</b> left ' + (o.bench ? 'an engine on the stand.' : 'a truck.') + ' The bill will be $' + o.bill + '.</p><p>&ldquo;' + esc(o.says) + '&rdquo;</p>' +
         '<div class="actions"><button type="button" class="primary" data-v="custtake" data-id="' + i + '">Take the job</button></div></div>';
@@ -1234,7 +1257,7 @@ window.ShadetreeView = (function () {
         }).join('') + '</div>';
     }
     if (snap.damage.length) {
-      html += '<div class="card"><h2 class="v3d-name">Damage to repair</h2><p class="sub">It stays on the Jeep, and does its harm on every drive, until it is fixed. Damaged parts glow red.</p>' + snap.damage.map(function (x) {
+      html += '<div class="card"><h2 class="v3d-name">Damage to repair</h2><p class="sub">It stays on the ' + esc(CAR.noun) + ', and does its harm on every drive, until it is fixed. Damaged parts glow red.</p>' + snap.damage.map(function (x) {
         return '<div class="v3d-row">' + badge(x.cosmetic ? 'warning' : 'failed', x.cosmetic ? ['', 'scuffed', 'bent', 'crushed'][x.level] : 'broken') + '<span class="g">' + esc(x.name) + '<br><span class="sub">' + esc(names[x.part] || '') + '</span></span>' +
           '<button type="button" data-v="select" data-id="' + esc(x.part) + '">Go</button></div>' + jobHtml(snap, x);
       }).join('') + '</div>';
@@ -1251,8 +1274,9 @@ window.ShadetreeView = (function () {
     if (cu && cu.bench && view.scene === 'bench' && working() && !part) html += custHtml() + aftermathHtml(snap);
     if (view.scene === 'vehicle' && working() && part && inJob) html += (api.cust().active ? custHtml() : '') + aftermathHtml(snap) + upgradesHtml(snap);       // a repair in hand stays in view while you are on its bolts
     if (part) html += partCard(part, snap);
+    if (benchEmpty(snap) && !part) html += '<div class="card"><p><strong>The stand is empty.</strong> ' + esc(D.benchEmpty || '') + '</p><div class="actions"><button type="button" class="primary" data-v="scene" data-id="vehicle">Back to the car</button></div></div>';
     if (view.scene === 'vehicle' && !part && !api.cust().active) {
-      html += '<div class="card"><p><strong>Two places to turn wrenches.</strong> The engine is built on the bench. The skid plate, mounts, transmission, transfer case and driveshaft are bolted up here on the Jeep.</p><div class="actions"><button type="button" class="primary" data-v="scene" data-id="bench">Go to the engine on the bench</button></div></div>';
+      html += '<div class="card"><p><strong>Two places to turn wrenches.</strong> ' + esc(CAR.twoPlaces || 'The engine is built on the bench. The skid plate, mounts, transmission, transfer case and driveshaft are bolted up here on the Jeep.') + '</p><div class="actions"><button type="button" class="primary" data-v="scene" data-id="bench">Go to the engine on the bench</button></div></div>';
     }
     if (view.scene === 'vehicle' && working() && !part) html += (api.cust().active ? custHtml() : '') + aftermathHtml(snap) + upgradesHtml(snap) + (api.cust().active ? '' : custHtml());
     html += jobsCard(snap);
@@ -1336,7 +1360,7 @@ window.ShadetreeView = (function () {
         return '<div class="v3d-row"><span class="g">' + esc(u.label) + '<br><span class="sub">' + (quiet ? esc(u.stepTitle) : esc(u.risk)) + '</span></span>' + go(u.step) + '</div>';
       }).join('');
     }
-    if (quiet) html += '<h3>' + name + '</h3><p>He looks at the Jeep, looks at you, and says nothing.</p>';
+    if (quiet) html += '<h3>' + name + '</h3><p>He looks at the ' + esc(CAR.noun) + ', looks at you, and says nothing.</p>';
     else if (p.items.length) {
       html += '<h3>' + name + ': what is missing, and what it will do (' + p.items.length + ')</h3>' + p.items.map(function (i) {
         return '<div class="v3d-row"><span class="g"><span class="badge ' + SEV[i.sev][0] + '">' + SEV[i.sev][1] + '</span>' + esc(i.missing) + '<br><span class="sub">' + esc(i.risk) + '</span></span>' + go(i.step) + '</div>';
@@ -1663,7 +1687,7 @@ window.ShadetreeView = (function () {
     view.predrive = null; running = false; host = null;
   }
 
-  return { mount: mount, unmount: unmount, view: view, _scene: function () { return S; }, _bolt: function (step, group, i, host) { clickBolt({ step: step, group: group, index: i }, host); }, _feet: feet, _walk: function (on) { setWalk(on); refresh(); }, _step: function (dt) { walkStep(dt); waltStep(dt); },
+  return { mount: mount, unmount: unmount, view: view, _scene: function () { return S; }, _bolt: function (step, group, i, host) { clickBolt({ step: step, group: group, index: i }, host); }, _link: function (host, id) { clickLink(partById(host).links.filter(function (l) { return l.id === id; })[0], host); }, _feet: feet, _walk: function (on) { setWalk(on); refresh(); }, _step: function (dt) { walkStep(dt); waltStep(dt); },
     setScene: function (n) { setScene(n); refresh(); }, openGroup: focusGroup,
     hasBolts: function (s, g) { return !!hostOf(s, g); } };
 })();

@@ -3,13 +3,17 @@
   'use strict';
   var E = window.Shadetree, D = window.SwapData;
   var KEY = 'shadetree.v3';
+  var CARS = window.ShadetreeCars || { active: 'jeep', order: ['jeep'], data: { jeep: D } };
+  var CAR = D.car || { id: 'jeep', name: 'Jeep', short: 'Jeep', noun: 'Jeep' };
+  // What belongs to one car's project. Everything else in the save (money, the mentor level, customer work) belongs to the shop.
+  var PROJECT = ['profile', 'done', 'bolts', 'checks', 'bom', 'wear', 'phys', 'repairs', 'tested', 'clock', 'spent', 'mishaps', 'mock', 'drive', 'damage', 'jobs', 'upgrades', 'symptoms', 'diagnosed', 'heat', 'yard'];
   var TABS = [['garage', 'Garage'], ['vehicle', 'Vehicle'], ['compat', 'Compatibility'], ['plan', 'Plan'], ['parts', 'Parts'],
     ['wear', 'Reuse or replace'], ['issues', 'Issues'], ['score', 'Scorecard'], ['data', 'Data check']];
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   // level: how much the mentor helps. apprentice = stops mistakes, journeyman = reports them when a step is ticked off, master = silent until a test run.
   function fresh() {
-    return { profile: clone(D.defaultProfile), done: {}, bolts: {}, checks: {}, bom: {}, wear: {},
+    return { car: CARS.active, profile: clone(D.defaultProfile), done: {}, bolts: {}, checks: {}, bom: {}, wear: {},
       phys: { off: {}, wasOff: {}, flags: {}, gasket: {}, fresh: {}, links: {}, tags: {} }, level: 'journeyman', smart: true, repairs: 0, tested: false, clock: 0, spent: 0,
       mishaps: [], mock: { dx: 0, dy: 0, tilt: 0, tacked: false }, drive: { runs: 0, passed: false, last: null, trail: false },
       damage: {}, jobs: {}, upgrades: {}, symptoms: [], diagnosed: 0, heat: { cycles: 0 },
@@ -20,6 +24,7 @@
     if (!(s && s.profile && s.profile.vehicle && s.profile.donor && s.profile.build)) return null;
     var f = fresh();
     s = Object.assign({}, f, s);
+    s.car = CARS.active;
     if (s.profile.vehicle.model === 'Wrangler TJ') s.profile.vehicle.model = f.profile.vehicle.model;   // the owner's Jeep is a Sport
     s.phys = Object.assign({}, f.phys, s.phys);
     ['done', 'bolts', 'checks', 'bom', 'wear'].forEach(function (k) { if (!s[k] || typeof s[k] !== 'object') s[k] = {}; });
@@ -59,6 +64,29 @@
 
   // home: your own project, and what is saved. state: whatever is in the bay, which is a customer's truck while you have one of Walt's jobs.
   var home = load(), state = home;
+  // Put the other car in the bay. This one's project is put away whole, the other one's is taken out (or started), and the page reloads on its data.
+  function switchCar(to) {
+    if (!CARS.data[to] || to === CARS.active) return 'same';
+    if (home.cust) return 'cust';
+    var keep = {}, g = home.garage || {};
+    PROJECT.forEach(function (k) { keep[k] = home[k]; });
+    g[CARS.active] = keep;
+    var next = g[to];
+    delete g[to];
+    if (!next) { next = fresh(); next.profile = clone(CARS.data[to].defaultProfile); }
+    PROJECT.forEach(function (k) { home[k] = next[k]; });
+    home.garage = g; home.car = to; home.custQueue = null; home.custSeen = null; home.custRecent = [];
+    try { localStorage.setItem(KEY, JSON.stringify(home)); } catch (e) { return 'nosave'; }
+    location.reload();
+    return 'ok';
+  }
+  // The car that is not in the bay: its data, and its project as it was left.
+  function otherCar() {
+    var id = CARS.order.filter(function (x) { return x !== CARS.active; })[0];
+    if (!id) return null;
+    var d = CARS.data[id], st = (home.garage || {})[id] || { profile: d.defaultProfile, done: {}, phys: { off: {} } };
+    return { id: id, car: d.car, data: d, state: st };
+  }
   function bay() { state = home.cust && home.cust.car ? (home.cust.car = adopt(home.cust.car) || fresh()) : home; }
   bay();
   // Who is waiting. Up to two at a time; the next one turns up after you have been out for a drive or put twenty minutes into your own Jeep.
@@ -182,8 +210,25 @@
   }
   if (NET) ['status', 'peers'].forEach(function (ev) { NET.on(ev, function () { if (ui.tab === 'garage' && !/INPUT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) render(); else renderTabs(); }); });
 
+  // The cars in the garage, and the button that swaps them over.
+  function carsCard() {
+    if (CARS.order.length < 2) return '';
+    return '<h2>The cars</h2><div class="card">' + CARS.order.map(function (id) {
+      var c = CARS.data[id].car, here = id === CARS.active;
+      return '<div class="rule">' + badge(here ? 'done' : 'locked', here ? 'in the bay' : 'out front') + '<strong>' + esc(c.name) + '</strong>' +
+        (here ? '' : ' <button type="button" data-act="car" data-id="' + esc(id) + '"' + (home.cust ? ' disabled' : '') + '>Bring it into the bay</button>') + '</div>';
+    }).join('') + '<p class="sub">' + (home.cust ? 'Finish the customer job, or hand it back, before swapping cars.' : 'Each car keeps its own project and its own damage. The one you are not working on waits on the apron out front. Money is shared.') + '</p></div>';
+  }
+  // A car that describes its own Garage page: sections of [label, path, type, options].
+  function garageTop(g) {
+    return '<p class="lead">' + esc(g.intro) + '</p>' + g.sections.map(function (s) {
+      return '<h2>' + esc(s.title) + '</h2><div class="card"><div class="grid">' + s.fields.map(function (f) {
+        return field(f[0], f[1], f[2], f[3] === 'transmissions' ? transOptions() : f[3] ? D.labels[f[3]] : null);
+      }).join('') + '</div></div>';
+    }).join('');
+  }
   function renderGarage() {
-    return '<p class="lead">Describe the Jeep as it sits today and the engine going in. Everything else in the app is worked out from this page. These starting values are assumptions; change them to match the real vehicle.</p>' +
+    var top = D.garage ? garageTop(D.garage) : '<p class="lead">Describe the Jeep as it sits today and the engine going in. Everything else in the app is worked out from this page. These starting values are assumptions; change them to match the real vehicle.</p>' +
       '<h2>The Jeep</h2><div class="card"><div class="grid">' +
       field('Model year', 'vehicle.year') + field('Odometer (miles)', 'vehicle.odometer') +
       field('Rear axle', 'vehicle.rearAxle', 'select', D.labels.rearAxle) + field('Axle gear ratio', 'vehicle.axleRatio') +
@@ -197,17 +242,17 @@
       '<h2>The donor engine</h2><div class="card"><p>' + esc(D.engines[state.profile.donor.engine].name) + '</p><div class="grid">' +
       field('Donor truck model year', 'donor.year') + field('Donor mileage', 'donor.mileage') +
       field('Comes with harness, computer and accessories', 'donor.complete', 'check') +
-      '</div></div>' +
-      '<h2>Money and parts</h2><div class="card"><div class="grid">' +
+      '</div></div>';
+    return carsCard() + top + '<h2>Money and parts</h2><div class="card"><div class="grid">' +
       '<label class="field"><span>Budget ($)</span><input type="number" min="0" step="100" data-game="budget" value="' + esc(state.budget) + '"></label>' +
       '<label class="field check"><input type="checkbox" data-game="strictParts"' + (state.strictParts ? ' checked' : '') + '><span>A step only counts as done when its parts are in hand</span></label>' +
       '</div><p class="sub">$' + num(state.spent || 0) + ' spent so far. Going over budget costs points on the Scorecard. Parts marked Ordered arrive after four hours of shop time, or straight away if you drive into town for them.</p>' +
-      (state.yard.engine ? '<p>Engine in use: pulled from a ' + esc(state.yard.engine.truck) + ' at a junkyard, ' + num(state.yard.engine.miles) + ' miles, $' + num(state.yard.engine.price) + '.</p>' : '<p class="sub">The engine came with the donor truck. There are two junkyards out past the test road if you would rather pick your own.</p>') +
+      (D.garage ? '' : state.yard.engine ? '<p>Engine in use: pulled from a ' + esc(state.yard.engine.truck) + ' at a junkyard, ' + num(state.yard.engine.miles) + ' miles, $' + num(state.yard.engine.price) + '.</p>' : '<p class="sub">The engine came with the donor truck. There are two junkyards out past the test road if you would rather pick your own.</p>') +
       '</div>' +
-      '<h2>Build choices</h2><div class="card"><div class="grid">' +
+      (D.garage ? '' : '<h2>Build choices</h2><div class="card"><div class="grid">' +
       field('Transmission', 'build.transmission', 'select', transOptions()) +
       field('Gauges', 'build.gauges', 'select', D.labels.gauges) +
-      '</div></div>' +
+      '</div></div>') +
       renderNet() +
       '<h2>Project file</h2><div class="card"><p>Your project and progress are kept in this browser. Save a copy to a file to back it up or send it to someone else.</p>' +
       '<div class="actions"><button type="button" class="primary" data-act="export">Save project to a file</button>' +
@@ -225,9 +270,10 @@
     var c = ctx(), res = E.evaluateRules(c, D.rules), v = E.verdict(res);
     var throttle = { cable: 'Cable', dbw: 'Electronic', unknown: 'Unknown' }[c.calc.throttle];
     var html = '<div class="card verdict' + (v.feasible ? '' : ' no') + '"><strong>' +
-      (v.feasible ? 'This swap can be done.' : 'Not workable as configured.') + '</strong><br>' +
+      (v.feasible ? (D.garage ? 'This job can be done.' : 'This swap can be done.') : 'Not workable as configured.') + '</strong><br>' +
       v.blockers + ' blocking, ' + v.required + ' required changes, ' + v.warnings + ' warnings, ' + v.open + ' open questions still to research.</div>';
-    html += '<div class="tiles">' +
+    html += D.garage ? '<div class="tiles">' + tile('Cruise at 65 mph', num(c.calc.rpm65) + ' rpm', 'In top gear. Calculated.') +
+      tile('First gear overall', c.calc.crawl + ' : 1', 'First gear times the axle ratio. Calculated.') + tile('Sockets', 'Inch', 'Nothing on this car is metric.') + '</div>' : '<div class="tiles">' +
       tile('Cruise at 65 mph', num(c.calc.rpm65) + ' rpm', 'Was ' + num(c.calc.rpm65Stock) + ' rpm. Calculated.') +
       tile('Crawl ratio', c.calc.crawl + ' : 1', 'Was ' + c.calc.crawlStock + ' : 1. Calculated.') +
       tile('Donor throttle', throttle, 'Typical for the donor year. Confirm on the engine.') +
@@ -381,7 +427,7 @@
       if (s.status === 'have') have++;
       if (s.price !== undefined && s.price !== '' && !isNaN(Number(s.price))) total += Number(s.price); else unpriced++;
     });
-    var html = '<p class="lead">This list is built from your Jeep, your build choices and your reuse-or-replace decisions. It changes when they change. Enter prices as you get quotes; none are guessed here.</p>' +
+    var html = '<p class="lead">This list is built from your ' + esc(CAR.noun) + ', your build choices and your reuse-or-replace decisions. It changes when they change. Enter prices as you get quotes; none are guessed here.</p>' +
       '<div class="tiles">' + tile('Lines', lines.length, have + ' in hand') + tile('Priced so far', '$' + num(total), unpriced + ' lines with no price yet') + '</div>';
     var systems = [];
     lines.forEach(function (l) { var s = l.part.system || 'Other'; if (systems.indexOf(s) === -1) systems.push(s); });
@@ -408,7 +454,7 @@
       '<div class="card"><table><thead><tr><th>Part</th><th>Miles on it</th><th>Recommendation</th><th>Your call</th></tr></thead><tbody>';
     list.forEach(function (w) {
       var c = w.item;
-      html += '<tr><td>' + esc(c.name) + '<div class="sub">' + (c.on === 'donor' ? 'Donor engine' : 'Jeep') +
+      html += '<tr><td>' + esc(c.name) + '<div class="sub">' + (c.on === 'donor' ? 'Donor engine' : esc(CAR.short)) +
         (c.lifeMiles ? ' &middot; life about ' + num(c.lifeMiles) + ' miles' : '') + '</div>' +
         (c.note ? '<div class="sub">' + esc(c.note) + '</div>' : '') + '</td>' +
         '<td><input type="number" min="0" step="1000" data-wearmiles="' + esc(c.id) + '" value="' + esc(w.miles) + '" aria-label="Miles on this part"></td>' +
@@ -446,7 +492,7 @@
   // ---------- data check ----------
   // ---------- findings: figures somebody has checked against a real source ----------
   // Kept apart from the project, so Reset project does not lose them. They are laid over the drafts every time they change.
-  var FKEY = 'shadetree.findings';
+  var FKEY = 'shadetree.findings' + (CARS.active === 'jeep' ? '' : '.' + CARS.active);
   var findings = (function () {
     try { var f = JSON.parse(localStorage.getItem(FKEY)); if (f && f.items && Array.isArray(f.gaps)) return f; } catch (err) { /* start empty */ }
     return { by: '', items: {}, gaps: [] };
@@ -507,9 +553,10 @@
     var a = E.dataAudit(D), open = D.rules.filter(function (r) { return r.severity === 'open'; }), items = E.lookupItems(D);
     var SECT = [['truck', 'Donor truck manual', 'The 2002 full-size GM pickup with the 5.3L V8 and the four-speed automatic.'],
       ['jeep', 'Jeep manual', 'The 1998 Wrangler with the 4.0L six, the five-speed manual and the part-time transfer case.'],
+      ['amx', 'The car\'s own service manual', 'The 1980 manual that covers the Spirit, under the 258 cu in six. Torque figures are usually in a table at the end of each chapter.'],
       ['kit', 'Swap kit instructions', 'The instruction sheet in the box, or the maker\'s website. These depend on whose kit you buy.'],
       ['shop', 'General practice', 'Brackets and clamps you add. A standard torque chart for the bolt size, or the clamp maker\'s figure.'],
-      ['reading', 'Readings', 'From the donor truck manual, except where the swap changes them.']];
+      ['reading', 'Readings', D.garage ? 'From the same manual: the specification tables for the engine and the tune-up.' : 'From the donor truck manual, except where the swap changes them.']];
     var stepName = {};
     D.steps.forEach(function (s) { stepName[s.id] = s.title; });
     var html = '<p class="lead">Every figure in the game was drafted from general knowledge. This page is where they get checked. Look an item up in the source named for its section, type what you find and where you found it, and it is marked verified and used by the game from then on. Write figures the way the manual does: <code>37 lb-ft</code>, <code>15, 37, 74 lb-ft</code>, <code>89 in-lb</code> or <code>50 Nm</code>.</p>' +
@@ -557,7 +604,7 @@
 
   function render() {
     var c = ctx(), p = state.profile;
-    document.getElementById('subtitle').textContent = p.vehicle.year + ' ' + p.vehicle.model + ' ← ' + p.donor.year + ' 5.3L V8, ' +
+    document.getElementById('subtitle').textContent = (CAR.title ? CAR.title + ', ' : p.vehicle.year + ' ' + p.vehicle.model + ' ← ' + p.donor.year + ' 5.3L V8, ') +
       (c.calc.transType === 'auto' ? 'automatic' : 'manual') + (NET && NET.available && NET.state().status === 'open' ? ' \u00b7 Room ' + NET.state().code + ' (' + (NET.state().peers.length + 1) + ')' : '');
     renderTabs();
     var app = document.getElementById('app');
@@ -610,6 +657,7 @@
 
   var viewApi = {
     act: doAct,
+    car: function () { return CAR; }, otherCar: otherCar, switchCar: switchCar,
     // Every repair costs shop time and money. Returns { minutes, cost, how }.
     repair: function (sid, gid, bolt) {
       var rec = (state.bolts[sid] || {})[gid];
@@ -768,7 +816,7 @@
         return { n: n };
       },
       yard: function (id) { return { lots: E.yardView(state).filter(function (l) { return l.yard === id; }), engine: state.yard.engine, checks: E.YARD_CHECKS }; },
-      yardDo: function (id, lot, act) { var r = E.yardAct(state, id, lot, act); save(); return r; }
+      yardDo: function (id, lot, act) { if (D.garage && act === 'buy') return { ok: false, kind: 'nofit', text: 'A truck V8. It does not belong in your ' + CAR.noun + '.', minutes: 0, cost: 0 }; var r = E.yardAct(state, id, lot, act); save(); return r; }
     },
     state: function () { return state; },
     ctx: ctx,
@@ -845,6 +893,9 @@
       NET.setCb(!!state.cb);
       render();
       return;
+    } else if (act === 'car') {
+      switchCar(el.getAttribute('data-id'));
+      return;
     } else if (act === 'netleave') {
       NET.leave(); render();
       return;
@@ -872,7 +923,11 @@
   }
   function importProject(text) {
     var next = null;
-    try { var raw = JSON.parse(text); next = adopt(raw && raw.project ? raw.project : raw); } catch (err) { next = null; }
+    try {
+      var raw = JSON.parse(text), proj = raw && raw.project ? raw.project : raw, car = (proj && proj.car) || 'jeep';
+      if (proj && proj.profile && car !== CARS.active && CARS.data[car]) { localStorage.setItem(KEY, JSON.stringify(proj)); location.reload(); return true; }
+      next = adopt(proj);
+    } catch (err) { next = null; }
     if (!next) { ui.importMsg = 'That file is not a Shadetree project.'; render(); return false; }
     home = next; bay();
     ui.open = {}; ui.errors = {}; ui.importMsg = 'Project loaded.';

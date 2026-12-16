@@ -46,14 +46,14 @@
 
   function buildContext(profile, data) {
     var v = profile.vehicle, d = profile.donor, b = profile.build;
-    var engine = data.engines[d.engine];
+    var engine = (data.engines || {})[d.engine];
     var variant = null;
     if (engine) {
       engine.variants.forEach(function (x) { if (d.year >= x.from && d.year <= x.to) variant = x; });
     }
     var newTrans = data.transmissions[b.transmission];
     var oldTrans = data.transmissions[v.transmission];
-    var tcase = data.transferCases[v.transferCase];
+    var tcase = (data.transferCases || {})[v.transferCase] || { low: 1 };   // no transfer case: no low range
     var top = function (t) { return t.gears[t.gears.length - 1]; };
     var calc = {
       donorYearKnown: !!variant,
@@ -739,7 +739,9 @@
   }
   // Damage names its part loosely (engine, rad, rshaft...). This turns that into the part on the model for the Jeep as it is now.
   var CFG_PARTS = { engine: ['s-engine', 'v8'], rad: ['s-rad', 'n-rad'], exh: ['s-exh', 'n-exh'], mounts: ['s-mounts', 'n-mounts'] };
-  function damagePart(name, cfg, ctx) {
+  function damagePart(name, cfg, ctx, data) {
+    var map = data && data.cfgParts;                                          // a car whose own parts go back in names them itself
+    if (map) return map[name] ? map[name][cfg === 'v8' ? 1 : 0] : name;
     if (CFG_PARTS[name]) return CFG_PARTS[name][cfg === 'v8' ? 1 : 0];
     if (name === 'rshaft' || name === 'trans' || name === 'tcase') return (cfg !== 'v8' ? 's-' : ctx.calc.transType === 'auto' ? 'a-' : 'm-') + name;
     return name;
@@ -751,10 +753,10 @@
     Object.keys(state.damage || {}).forEach(function (id) {
       var rec = state.damage[id], def = defs[id];
       if (!def) return;
-      var tied = !!CFG_PARTS[def.part] || def.part === 'rshaft' || def.part === 'trans';
+      var tied = !data.sameParts && (!!CFG_PARTS[def.part] || def.part === 'rshaft' || def.part === 'trans');
       if (tied && rec.cfg && rec.cfg !== cfg) return;
       var level = def.cosmetic ? Math.max(1, rec.level || 1) : 1;
-      list.push({ id: id, name: def.name, part: damagePart(def.part, cfg, ctx), level: level, cosmetic: !!def.cosmetic, zone: def.zone || null,
+      list.push({ id: id, name: def.name, part: damagePart(def.part, cfg, ctx, data), level: level, cosmetic: !!def.cosmetic, zone: def.zone || null,
         effect: def.effect || null, dir: def.dir || 0, sev: def.sev || null, risk: def.risk || '', minutes: def.minutes * level, cost: def.cost * level });
     });
     return list;
@@ -877,7 +879,7 @@
   //   silent: a mentor who stays silent says nothing unless asked. The list of what you never checked is yours either way.
   function driveCheck(ctx, data, state, rng) {
     var dc = driveCtx(ctx, data, state), M = data.drive, items = [], unsure = [], level = state.level || 'journeyman';
-    var engine = dc.cfg === 'v8' ? 'v8' : 's-engine';
+    var NEW = data.cfgParts ? data.cfgParts.engine[1] : 'v8', engine = dc.cfg === 'v8' ? NEW : 's-engine';
     // the part a condition is about: the host of its first fastener group or connection
     function partOf(cond) {
       var found = null;
@@ -908,16 +910,16 @@
     if (dc.cfg === 'v8') {
       var tr = testRun(ctx, data, state);
       if (!tr.complete) {
-        items.push({ id: 'bench', sev: 'stop', effect: 'nostart', risk: M.bench.risk, step: null, part: 'v8',
+        items.push({ id: 'bench', sev: 'stop', effect: 'nostart', risk: M.bench.risk, step: null, part: NEW,
           missing: 'The engine itself is not finished. ' + tr.blockers.slice(0, 3).join(' ') + (tr.blockers.length > 3 ? ' And ' + (tr.blockers.length - 3) + ' more.' : '') });
       }
       tr.symptoms.forEach(function (s) {
         var k = M.kinds[s.kind] || M.kinds.mech;
-        items.push({ id: 'engine:' + s.where, sev: k.sev, effect: k.effect, missing: s.where + ': ' + s.causes.join(', ') + '.', risk: k.risk, step: null, part: 'v8' });
+        items.push({ id: 'engine:' + s.where, sev: k.sev, effect: k.effect, missing: s.where + ': ' + s.causes.join(', ') + '.', risk: k.risk, step: null, part: NEW });
       });
       mockIssues(data, state).forEach(function (c) {
         var m = M.mock[c.id];
-        if (m) items.push({ id: 'mock:' + c.id, sev: m.sev, effect: m.effect, missing: c.label + ': ' + c.value + ' ' + c.unit + '.', risk: m.risk, step: 'd1', part: c.part || 'v8' });
+        if (m) items.push({ id: 'mock:' + c.id, sev: m.sev, effect: m.effect, missing: c.label + ': ' + c.value + ' ' + c.unit + '.', risk: m.risk, step: 'd1', part: c.part || NEW });
       });
       M.unsure.forEach(function (u) {
         var res = dc.check[u.check], a = u.check.split('/'), step = dc.steps[a[0]];
@@ -937,7 +939,7 @@
     items.forEach(function (i) { if (!seen[i.effect]) { seen[i.effect] = true; effects.push({ id: i.effect, cause: i.missing, known: true, part: i.part, dir: i.dir || 0 }); } });
     unsure.forEach(function (u) { if (u.hit && !seen[u.effect]) { seen[u.effect] = true; effects.push({ id: u.effect, cause: 'Never confirmed: ' + u.label + '.', known: false, part: u.part, dir: 0 }); } });
     var junk = dc.cfg === 'v8' ? yardFault(state) : null;                      // nobody warns you about this one
-    if (junk && !seen[junk.effect]) effects.push({ id: junk.effect, cause: junk.cause, known: false, part: 'v8', dir: 0 });
+    if (junk && !seen[junk.effect]) effects.push({ id: junk.effect, cause: junk.cause, known: false, part: NEW, dir: 0 });
     var serious = items.some(function (i) { return i.sev !== 'risk'; });
     return { cfg: dc.cfg, level: level, items: items, unsure: unsure, effects: effects, damage: damage,
       blocked: level === 'apprentice' && serious, silent: level === 'master', clean: !items.length && !unsure.length };
