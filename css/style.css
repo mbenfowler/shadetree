@@ -221,6 +221,8 @@ svg.bolts g.ro { cursor: default; }
 .drv.over .drv-cb { display: none !important; }
 
 /* the shop gets the whole window */
+body.cust #tabs [data-tab]:not([data-tab="vehicle"]) { display: none; }
+.v3d-cust { border-left: 3px solid #f0a030; }
 body.shop header { padding: 5px 16px; }
 body.shop h1 { font-size: 17px; }
 body.shop #subtitle { font-size: 13px; }

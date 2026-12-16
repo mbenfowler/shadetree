@@ -41,7 +41,7 @@ window.ShadetreeView = (function () {
       if (status[s.id].status !== 'locked') ready[s.id] = true;
     });
     return { st: st, ctx: ctx, byId: byId, status: status, ready: ready, done: st.done || {}, off: (st.phys || {}).off || {},
-      level: st.level || 'journeyman', damage: D.drive ? E.damageList(ctx, D, st) : [] };
+      level: st.level || 'journeyman', damage: D.drive ? E.damageList(ctx, D, st).filter(function () { var cu = api.cust().active; return !cu || cu.share.found; }) : [] };   // a customer's fault stays hidden until it is found
   }
 
   function groupOf(snap, stepId, groupId) {
@@ -696,6 +696,7 @@ window.ShadetreeView = (function () {
     view.group = { step: b.step, group: b.group };
     if (!g) return refresh();
     if (!working()) { toast('Switch to Right now to turn wrenches.', 'bad'); return refresh(); }
+    if (api.cust().active && b.step !== 'x1') { toast('Leave that alone. The customer is paying for one thing.', 'bad'); sfx('deny'); return refresh(); }
     introduce(snap, b.step, g);
     var above = (part.under || []).map(partById).filter(function (p) { return p && isOn(p, snap); })[0];
     if (above) { toast('The ' + lower(above.name) + ' is in the way.', 'bad'); return refresh(); }
@@ -712,6 +713,7 @@ window.ShadetreeView = (function () {
     var text = r.text, kind = r.kind === 'ok' ? 'ok' : 'bad';
     if (r.ok && E.groupComplete(g, r.bolts)) text = g.name + (g.remove ? ': all out.' : ': every one has had its passes.');
     if (r.jobDone) { text = r.jobDone; kind = 'ok'; view.group = null; }
+    if (r.cust) { text = custPaid(r.cust); view.selected = null; view.diag = null; }
     toast(text, kind);
     // smart parts: the moment the last fastener is out, the part comes off by itself
     if (r.ok && r.anim === 'loosen' && snap.st.smart && bolted(part) && !snap.off[hostId]) {
@@ -1136,6 +1138,7 @@ window.ShadetreeView = (function () {
       return '<div class="v3d-row' + (active ? ' active' : '') + '">' + groupBadge(j.g, boltsOf(snap, j.b.step, j.g)) +
         '<span class="g">' + esc(j.g.name) + '</span><button type="button" data-v="group" data-id="' + esc(j.b.step + '/' + j.b.group) + '">Go</button></div>';
     }).join('');
+    if (api.cust().active) return '';                                              // a customer's truck: the swap's fastener list is not the job
     return '<div class="card"><h2 class="v3d-name">Fasteners</h2><p class="sub">Go turns the camera to face them. Then it is you, the tool tray and the bolts.</p>' + rows + '</div>';
   }
 
@@ -1156,6 +1159,34 @@ window.ShadetreeView = (function () {
       (v.stage === 'strip' ? '<div class="actions"><button type="button" class="primary" data-v="jobfit" data-id="' + esc(job) + '"' + (v.canFit ? '' : ' disabled') + '>Fit the new ' + esc(v.name) + ' &middot; $' + v.part + '</button></div>' : '') + '</div>';
   }
   var jobFirst = {};
+  // Customer work: Walt's offer, or the job in the bay and what it is worth to you so far.
+  function custPaid(x) {
+    var sh = x.share, line = x.who + ' paid $' + x.bill + '. Your cut is ' + sh.pct + '%: $' + x.pay + '.';
+    say(sh.pct >= 100 ? 'Found it yourself, fixed it yourself, torqued it. That is the whole trade. $' + x.pay + ', and you earned every dollar.'
+      : x.byWalt && sh.diag ? 'You found it. Next time put your own hands on it and the rest of the money is yours too. $' + x.pay + '.'
+      : x.byWalt ? 'I did the thinking and the wrenching. $' + x.pay + ' for watching. Watch closer next time.'
+      : sh.told ? 'Good hands. Now work on the head: I had to tell you where to look. $' + x.pay + '.'
+      : sh.wrong ? 'Fixed right. But ' + sh.wrong + ' wrong ' + (sh.wrong === 1 ? 'guess' : 'guesses') + ' is the customer paying for you to learn. $' + x.pay + '.' : '$' + x.pay + '. Good work.');
+    return line;
+  }
+  function custHtml() {
+    var c = api.cust(), a = c.active, o = c.offer;
+    if (view.scene !== 'vehicle' || !working()) return '';
+    if (a) {
+      var sh = a.share;
+      return '<div class="card v3d-cust"><h2 class="v3d-name">' + esc(a.who) + '&rsquo;s truck is in the bay</h2><p>&ldquo;' + esc(a.says) + '&rdquo;</p>' +
+        '<p class="sub">Same chassis as yours. The bill is $' + a.bill + '. Your cut so far:</p>' +
+        '<div class="v3d-row">' + badge('done', '10%') + '<span class="g">For taking it on</span></div>' +
+        '<div class="v3d-row">' + badge(sh.found ? (sh.told ? 'locked' : 'done') : 'ready', (sh.found ? '' : 'up to ') + sh.diag + '%') + '<span class="g">Finding the cause' + (sh.told ? ': Walt told you' : sh.wrong ? ': ' + sh.wrong + ' wrong ' + (sh.wrong === 1 ? 'guess' : 'guesses') : sh.found ? ': found it yourself' : '') + '</span></div>' +
+        '<div class="v3d-row">' + badge('ready', 'up to 50%') + '<span class="g">Doing the repair yourself, by the book. Nothing if Walt does it.</span></div>' +
+        '<div class="actions"><button type="button" data-v="custback">Give it back to Walt (no pay)</button></div></div>';
+    }
+    if (!o) return '';
+    return '<div class="card v3d-cust"><h2 class="v3d-name">Customer work</h2><p><b>' + esc((D.mentor || {}).name || 'Walt') + ':</b> ' + esc(o.who) + ' left a truck. Same chassis as yours, which is the only reason I am letting you near it.</p>' +
+      '<p>&ldquo;' + esc(o.says) + '&rdquo;</p><p class="sub">The bill will be $' + o.bill + '. You get 10% for taking it on, up to 40% more for finding the cause yourself (10 less for every wrong guess, nothing if you ask), and 50% more for doing the repair yourself.' +
+      (c.done ? ' Jobs done: ' + c.done + ', $' + c.earned + ' earned.' : '') + '</p>' +
+      '<div class="actions"><button type="button" class="primary" data-v="custtake">Take the job</button></div></div>';
+  }
   // Upgrades bought at the parts counter: waiting to be fitted, being fitted, or on.
   function upgradesHtml(snap) {
     var ups = snap.st.upgrades || {}, ids = Object.keys(D.drive.upgrades).filter(function (id) { return ups[id]; });
@@ -1178,7 +1209,7 @@ window.ShadetreeView = (function () {
     jobFirst = {};
     D.modelParts.forEach(function (p) { names[p.id] = p.name; });
     if (syms.length) {
-      html += '<div class="card"><h2 class="v3d-name">From the last drive</h2><p class="sub">This is what you noticed. Nobody told you why. Pick one, click the part on the Jeep you think is behind it, then press This is the cause. A wrong guess is fifteen minutes spent on a part that is fine.</p>' +
+      html += '<div class="card"><h2 class="v3d-name">' + (api.cust().active ? 'The complaint' : 'From the last drive') + '</h2><p class="sub">' + (api.cust().active ? 'This is all the customer could tell you. Pick it,' : 'This is what you noticed. Nobody told you why. Pick one,') + ' click the part on the Jeep you think is behind it, then press This is the cause. A wrong guess is fifteen minutes spent on a part that is fine.</p>' +
         syms.map(function (s, i) {
           if (s.solved) return '<div class="v3d-row">' + badge(s.told ? 'locked' : 'done', s.told ? 'told' : 'found') + '<span class="g">' + esc(s.symptom) + '<br><span class="sub">' + esc(names[s.part] || '') + ': ' + esc(s.cause) + '</span></span></div>';
           return '<div class="v3d-row' + (view.diag === i ? ' active' : '') + '">' + badge('warning', view.diag === i ? 'looking' : 'open') + '<span class="g">' + esc(s.symptom) + '</span>' +
@@ -1196,12 +1227,12 @@ window.ShadetreeView = (function () {
   function panelHtml(snap) {
     if (view.mode === 'mock') return mockCard(snap);
     var html = '', part = view.selected ? partById(view.selected) : null, inJob = Object.keys(snap.st.jobs || {}).length > 0;
-    if (view.scene === 'vehicle' && working() && part && inJob) html += aftermathHtml(snap) + upgradesHtml(snap);       // a repair in hand stays in view while you are on its bolts
+    if (view.scene === 'vehicle' && working() && part && inJob) html += (api.cust().active ? custHtml() : '') + aftermathHtml(snap) + upgradesHtml(snap);       // a repair in hand stays in view while you are on its bolts
     if (part) html += partCard(part, snap);
-    if (view.scene === 'vehicle' && !part) {
+    if (view.scene === 'vehicle' && !part && !api.cust().active) {
       html += '<div class="card"><p><strong>Two places to turn wrenches.</strong> The engine is built on the bench. The skid plate, mounts, transmission, transfer case and driveshaft are bolted up here on the Jeep.</p><div class="actions"><button type="button" class="primary" data-v="scene" data-id="bench">Go to the engine on the bench</button></div></div>';
     }
-    if (view.scene === 'vehicle' && working() && !part) html += aftermathHtml(snap) + upgradesHtml(snap);
+    if (view.scene === 'vehicle' && working() && !part) html += (api.cust().active ? custHtml() : '') + aftermathHtml(snap) + upgradesHtml(snap) + (api.cust().active ? '' : custHtml());
     html += jobsCard(snap);
     var systems = [], list = D.modelParts.filter(function (p) { return sceneOf(p) === view.scene && E.matches(p.when, snap.ctx); });
     list.forEach(function (p) { if (systems.indexOf(p.system) === -1) systems.push(p.system); });
@@ -1524,6 +1555,9 @@ window.ShadetreeView = (function () {
     else if (act === 'unit') view.tool.unit = id;
     else if (act === 'fire') { startRun(snap); api.refreshTabs(); }
     else if (act === 'causes') view.showCauses = true;
+    else if (act === 'drive' && api.cust().active) { toast('That one is not yours to take round the loop.', 'bad'); }
+    else if (act === 'custtake') { if (api.custDo('take')) { view.selected = null; view.group = null; view.diag = null; view.report = null; view.scene = 'vehicle'; view.mode = 'now'; say('Listen to what they told you before you touch anything. The complaint is the best tool you have. Then pick the part you would look at first.'); } api.refreshTabs(); }
+    else if (act === 'custback') { api.custDo('back'); view.selected = null; view.group = null; view.diag = null; say('I will finish it. No shame in it, and no money either.'); api.refreshTabs(); }
     else if (act === 'drive') { view.predrive = E.driveCheck(snap.ctx, D, snap.st); view.askWalt = false; view.report = null; view.selected = null; view.group = null; }
     else if (act === 'driveask') view.askWalt = true;
     else if (act === 'jobopen') {
@@ -1537,7 +1571,8 @@ window.ShadetreeView = (function () {
     }
     else if (act === 'fixdamage') {
       var fixed = api.repairDamage(id);
-      if (fixed) toast('Repaired: ' + lower(fixed.name) + '. ' + clock(fixed.minutes) + ' and $' + fixed.cost + '.' + (fixed.redo.length ? ' Now fit the ' + lower(fixed.redo.join(' and ')) + ' again.' : ''), 'ok');
+      if (fixed && fixed.cust) { toast(custPaid(fixed.cust), 'ok'); view.selected = null; view.diag = null; }
+      else if (fixed) toast('Repaired: ' + lower(fixed.name) + '. ' + clock(fixed.minutes) + ' and $' + fixed.cost + '.' + (fixed.redo.length ? ' Now fit the ' + lower(fixed.redo.join(' and ')) + ' again.' : ''), 'ok');
       api.refreshTabs();
     }
     else if (act === 'diag') { view.diag = Number(id); view.selected = null; view.group = null; toast('Click the part you think is causing it.', 'ok'); }

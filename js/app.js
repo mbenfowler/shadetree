@@ -55,9 +55,25 @@
     var step = D.steps.filter(function (s) { return s.id === sid; })[0];
     return ((step || {}).parts || []).filter(function (pid) { return D.parts[pid] && (state.bom[pid] || {}).status !== 'have'; }).map(function (pid) { return D.parts[pid].name; });
   }
-  function save() { deliveries(); try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ } }
+  function save() { deliveries(); try { localStorage.setItem(KEY, JSON.stringify(home)); } catch (e) { /* storage unavailable */ } }
 
-  var state = load();
+  // home: your own project, and what is saved. state: whatever is in the bay, which is a customer's truck while you have one of Walt's jobs.
+  var home = load(), state = home;
+  function bay() { state = home.cust && home.cust.car ? (home.cust.car = adopt(home.cust.car) || fresh()) : home; }
+  bay();
+  function custOffer() { var list = D.drive.customers || []; return list.length ? list[(home.custDone || 0) % list.length] : null; }
+  function custBill(c) { var def = D.drive.damage[c.dmg]; return def.cost + ((D.drive.repairs[def.job] || {}).part || 0); }
+  // Your share of the bill: 10% for being there, up to 40% for finding it yourself (10 less a wrong guess, none if told), 50% for doing the repair yourself.
+  function custShare(c, byWalt) {
+    var s = (c.car.symptoms || [])[0] || {}, diag = s.told ? 0 : Math.max(0, 40 - 10 * (c.wrong || 0));
+    return { base: 10, diag: diag, fix: byWalt ? 0 : 50, pct: 10 + diag + (byWalt ? 0 : 50), found: !!s.solved, told: !!s.told, wrong: c.wrong || 0 };
+  }
+  function custSettle(byWalt) {
+    var c = home.cust, bill = custBill(c), sh = custShare(c, byWalt), pay = Math.round(bill * sh.pct / 100);
+    home.budget = (home.budget || 0) + pay; home.custDone = (home.custDone || 0) + 1; home.custEarned = (home.custEarned || 0) + pay;
+    home.cust = null; state = home;
+    return { who: c.who, bill: bill, pay: pay, share: sh, byWalt: !!byWalt };
+  }
   var ui = { tab: 'garage', open: {}, errors: {} };
   var fromHash = location.hash.replace('#', '');
   if (TABS.some(function (t) { return t[0] === fromHash; })) ui.tab = fromHash;
@@ -482,6 +498,7 @@
   var RENDER = { vehicle: function () { return '<div id="v3d"></div>'; }, garage: renderGarage, compat: renderCompat, plan: renderPlan, parts: renderParts, wear: renderWear, issues: renderIssues, score: renderScore, data: renderData };
 
   function renderTabs() {
+    document.body.classList.toggle('cust', !!home.cust);
     var issues = E.projectIssues(ctx(), D, state);
     var errors = issues.filter(function (i) { return i.level === 'error'; }).length;
     document.getElementById('tabs').innerHTML = TABS.map(function (t) {
@@ -498,6 +515,8 @@
     var app = document.getElementById('app');
     app.innerHTML = RENDER[ui.tab]();
     app.className = ui.tab === 'vehicle' ? 'wide' : '';
+    if (home.cust && ui.tab !== 'vehicle') ui.tab = 'vehicle';             // a customer's truck is in the bay: the planner pages are about your own
+    document.body.classList.toggle('cust', !!home.cust);
     document.body.classList.toggle('shop', ui.tab === 'vehicle');           // the shop gets the whole window: slim header, slim notice
     if (window.ShadetreeView) {
       if (ui.tab === 'vehicle') window.ShadetreeView.mount(document.getElementById('v3d'), viewApi);
@@ -535,6 +554,7 @@
       var fin = E.jobsFinish(D, state);
       if (fin) { state.jobs = fin.jobs; state.bolts = fin.bolts; state.damage = fin.damage; clearJobParts(); fin.fitted.forEach(function (u) { state.upgrades[u] = 'fitted'; }); r.jobDone = (fin.fitted.length ? 'Fitted: ' : 'Repaired: ') + fin.names.join(' and ') + (fin.fitted.length ? '. It will drive differently now.' : '. Done by the book.'); }
     }
+    if (fin && home.cust && state !== home && !state.damage[home.cust.dmg]) r.cust = custSettle(false);
     save();
     return r;
   }
@@ -613,17 +633,36 @@
       if (!r) return null;
       state.clock += r.minutes; state.spent += r.cost; state.bolts = r.bolts;
       delete state.damage[id];
+      if (home.cust && state !== home && id === home.cust.dmg) { r.cust = custSettle(true); save(); return r; }
       var jb = (D.drive.damage[id] || {}).job;
       if (jb && state.jobs[jb] && !Object.keys(state.damage).some(function (x) { return (D.drive.damage[x] || {}).job === jb; })) { delete state.jobs[jb]; if (state.bolts.x1) (D.drive.repairs[jb].groups || []).forEach(function (g) { delete state.bolts.x1[g]; }); }
       save();
       return r;
+    },
+    // Customer work. cust(): what is on offer, or what is in the bay. custDo: take | back.
+    cust: function () {
+      var c = home.cust, o = c ? null : custOffer();
+      return { active: c ? { who: c.who, says: c.says, bill: custBill(c), share: custShare(c, false) } : null,
+        offer: o ? { who: o.who, says: o.says, bill: custBill(o) } : null, done: home.custDone || 0, earned: home.custEarned || 0 };
+    },
+    custDo: function (what) {
+      if (what === 'take' && !home.cust) {
+        var o = custOffer(); if (!o) return null;
+        var car = fresh(), def = D.drive.damage[o.dmg];
+        car.level = home.level; car.smart = home.smart; car.damage[o.dmg] = { level: 1 };
+        car.symptoms = [{ symptom: o.says, part: def.part, cause: def.name, solved: false, told: false }];
+        home.cust = { who: o.who, says: o.says, dmg: o.dmg, wrong: 0, car: car }; state = car;
+      } else if (what === 'back' && home.cust) { home.cust = null; state = home; }
+      else return null;
+      ui.open = {}; ui.errors = {}; save();
+      return true;
     },
     // Name the part behind a symptom. Right: credit for the diagnosis. Wrong: fifteen minutes spent looking at a part that is fine.
     diagnose: function (i, partId) {
       var s = state.symptoms[i];
       if (!s || s.solved) return null;
       if (s.part === partId) { s.solved = true; state.diagnosed = (state.diagnosed || 0) + 1; save(); return { ok: true, text: s.cause }; }
-      state.clock += 15; save();
+      state.clock += 15; if (home.cust && state !== home) home.cust.wrong = (home.cust.wrong || 0) + 1; save();
       return { ok: false };
     },
     // Being told the answer: no credit. i omitted = all of them.
@@ -762,13 +801,13 @@
     var next = null;
     try { var raw = JSON.parse(text); next = adopt(raw && raw.project ? raw.project : raw); } catch (err) { next = null; }
     if (!next) { ui.importMsg = 'That file is not a Shadetree project.'; render(); return false; }
-    state = next;
+    home = next; bay();
     ui.open = {}; ui.errors = {}; ui.importMsg = 'Project loaded.';
     save();
     render();
     return true;
   }
-  window.ShadetreeApp = { importProject: importProject, exportText: function () { return JSON.stringify({ app: 'shadetree', project: state }); } };
+  window.ShadetreeApp = { importProject: importProject, exportText: function () { return JSON.stringify({ app: 'shadetree', project: home }); } };
 
   document.getElementById('app').addEventListener('change', function (e) {
     var el = e.target, a;
@@ -832,7 +871,7 @@
       return;
     }
     btn.armed = false; btn.textContent = 'Reset project';
-    state = fresh();
+    home = state = fresh();
     ui.open = {}; ui.errors = {};
     save();
     render();

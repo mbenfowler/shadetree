@@ -333,6 +333,15 @@
       rad: { name: 'radiator', part: 150, groups: ['radfix'] }, pipe: { name: 'tailpipe', part: 25, groups: ['pipeclamp'] },
       tank: { name: 'fuel tank', part: 190, groups: ['tankskid', 'tankstrap'] }, bumper: { name: 'front bumper', part: 40, groups: ['bumper'] }
     },
+    // Customer work: somebody leaves a truck with a complaint. dmg: what is really wrong (a damage id above).
+    customers: [
+      { who: 'The mail carrier', dmg: 'tierodL', says: 'It pulls to the left and the steering wheel sits crooked when I am going straight. Started after I clipped a kerb.' },
+      { who: 'A rancher', dmg: 'tailpipe', says: 'No power at all since I backed into a stump. Runs hot, sounds like it is holding its breath.' },
+      { who: 'A college kid', dmg: 'wheelF', says: 'Above thirty it shakes so hard the mirror is useless. Below that it is fine.' },
+      { who: 'The vet', dmg: 'radiator', says: 'The needle is in the red inside two miles, and there is a green puddle under the front every morning.' },
+      { who: 'A fishing guide', dmg: 'tank', says: 'The garage stinks of gas and the gauge drops overnight with the key in my pocket.' },
+      { who: "Dusty's cousin", dmg: 'tierodR', says: 'Wants to go right all the time. I hold the wheel a quarter turn left to keep it on the road.' }
+    ],
     // Bought at the parts counter, fitted in the shop with the bolts, and felt on the road. groups: fasteners of step x1.
     upgrades: {
       lift: { name: '2-inch lift', price: 320, groups: ['shockF', 'shockR'], about: 'Clears taller rocks. Sits higher, so it tips over sooner.' },
