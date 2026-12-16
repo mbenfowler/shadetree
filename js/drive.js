@@ -21,7 +21,8 @@ window.ShadetreeDrive = (function () {
   // ---------- places beyond the test loop ----------
   // Side roads: a list of points and a half width. Paved ones drive like the road, dirt ones like the trail.
   var SPURS = [{ id: 'town', paved: true, w: 3.4, pts: [[90, 49], [90, 87]] }, { id: 'east', paved: true, w: 3.4, pts: [[169, 0], [213, 0]] },
-    { id: 'creek', paved: false, w: 3, pts: [[-40, -49], [-40, -64], [-36, -78], [-44, -96], [-40, -112], [-40, -125]] }];
+    { id: 'creek', paved: false, w: 3, pts: [[-40, -49], [-40, -64], [-36, -78], [-44, -96], [-40, -112], [-40, -125]] },
+    { id: 'notch', paved: false, w: 2.6, pts: [[-44, -116], [-72, -128], [-72, -166]] }];
   var STORE = { x0: 76, x1: 104, z0: 86, z1: 110 }, YARD = { east: { x0: 212, x1: 262, z0: -24, z1: 24 }, creek: { x0: -66, x1: -14, z0: -162, z1: -124 } };
   var CREEK = { x0: -135, x1: 65, z0: -72, z1: -64 };
   var PLACES = [{ id: 'store', kind: 'store', zone: STORE, name: 'Parts counter' }, { id: 'east', kind: 'yard', zone: YARD.east, name: "Dusty's East Yard" }, { id: 'creek', kind: 'yard', zone: YARD.creek, name: "Dusty's Creek Yard" }];
@@ -36,6 +37,43 @@ window.ShadetreeDrive = (function () {
     for (var i = 0; i < ROCKS.length; i++) { var k = ROCKS[i], d = Math.hypot(x - k.x, z - k.z) / k.r; if (d < 1) best = Math.max(best, k.h * (1 - d * d)); }
     return best;
   }
+  // ---------- the Notch: a trail for built rigs, round the back of the creek yard ----------
+  // A rock garden too tall for a stock Jeep, a ford deeper than its air intake, an off-camber shelf, and a pitch that needs both axles locked.
+  var NOTCH = { x0: -112, x1: -40, z0: -292, z1: -166 }, NTOP = { x: -80, z: -282 };
+  var NPATH = [[-72, -166], [-70, -185], [-68, -202], [-66, -214], [-70, -228], [-76, -242], [-84, -256], [-84, -270], [-80, -282]];
+  var POND = { x: -67, z: -221, rx: 12, rz: 6, d: 0.85 };
+  function nearPath(pts, x, z) {                                // { d: distance to the line, x: where the line is, abreast }
+    var best = { d: 1e9, x: x };
+    for (var i = 0; i < pts.length - 1; i++) {
+      var ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0] - ax, bz = pts[i + 1][1] - az, t = clamp(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz), 0, 1);
+      var d = Math.hypot(x - ax - bx * t, z - az - bz * t);
+      if (d < best.d) best = { d: d, x: ax + bx * t };
+    }
+    return best;
+  }
+  var NROCKS = (function () {
+    var r = rng(91), list = [], i;
+    for (i = 0; i < 46; i++) { var z = -177 - r() * 24, c = nearPath(NPATH, -70, z).x; list.push({ x: c + (r() - 0.5) * 9.5, z: z, r: 0.8 + r() * 0.8, h: 0.19 + r() * 0.17 }); }
+    return list;
+  })();
+  function notchRock(x, z) {
+    if (z > -175 || z < -203) return 0;
+    var best = 0;
+    for (var i = 0; i < NROCKS.length; i++) { var k = NROCKS[i], d = Math.hypot(x - k.x, z - k.z) / k.r; if (d < 1) best = Math.max(best, k.h * (1 - d * d)); }
+    return best;
+  }
+  function pondAt(x, z) { var e = Math.pow((x - POND.x) / POND.rx, 2) + Math.pow((z - POND.z) / POND.rz, 2); return e < 1 ? POND.d * (1 - e) : 0; }
+  function notchAt(x, z) {
+    var t = -z, p = nearPath(NPATH, x, z), mask = clamp((26 - p.d) / 12, 0, 1) * clamp((291 - t) / 8, 0, 1);
+    mask = mask * mask * (3 - 2 * mask);
+    var h = t < 232 ? 0 : t < 252 ? (t - 232) * 0.12 : t < 266 ? 2.4 + (t - 252) * 0.55 : 10.1;
+    var shelf = clamp((t - 233) / 3, 0, 1) * clamp((252 - t) / 3, 0, 1);         // the off-camber shelf: the ground leans hard to one side
+    return (h + (x - p.x) * 0.34 * shelf) * mask - pondAt(x, z) + notchRock(x, z);
+  }
+  function waterDepth(x, z) { return inside(NOTCH, x, z) ? pondAt(x, z) : inside(CREEK, x, z) ? 0.38 * Math.sin(Math.PI * (z - CREEK.z0) / (CREEK.z1 - CREEK.z0)) : 0; }
+  // Day, dusk, night, and a foggy dawn. dark: how much the lamps matter.
+  var TIMES = [{ n: 'Day', dark: 0, sky: 0x9fb0bd, fog: [140, 520] }, { n: 'Dusk', dark: 0.6, sky: 0xb9764f, fog: [110, 460] }, { n: 'Night', dark: 1, sky: 0x0a0d14, fog: [140, 520] }, { n: 'Dawn, and fog', dark: 0.4, sky: 0xaeb2ba, fog: [8, 85] }];
+
   function spurAt(x, z) {                                      // 'paved' | 'dirt' | null
     for (var j = 0; j < SPURS.length; j++) {
       var s = SPURS[j];
@@ -131,6 +169,7 @@ window.ShadetreeDrive = (function () {
     return LEDGE.h * clamp(k, 0, 1) * clamp(Math.min(z - LEDGE.z0, LEDGE.z1 - z), 0, 1);
   }
   function ground(x, z) {
+    if (inside(NOTCH, x, z)) return notchAt(x, z);
     if (!inside(PATCH, x, z)) return jumpAt(x, z) + rockAt(x, z) - (inside(CREEK, x, z) ? 0.38 * Math.sin(Math.PI * (z - CREEK.z0) / (CREEK.z1 - CREEK.z0)) : 0);
     var dx = x - HILL.x, dz = z - HILL.z;
     return HILL.h * Math.exp(-(dx * dx + dz * dz) / (2 * HILL.s * HILL.s)) + ledgeAt(x, z);
@@ -150,6 +189,7 @@ window.ShadetreeDrive = (function () {
     if (inside(LOT, x, z, 0.2) || inside(WAY, x, z, 0.4) || placeAt(x, z)) return 'yard';
     if (jumpAt(x, z) > 0) return 'trail';
     if (mudAt(x, z)) return 'mud';
+    if (inside(NOTCH, x, z)) return pondAt(x, z) > 0.1 ? 'water' : nearPath(NPATH, x, z).d < 3.4 ? 'trail' : 'grass';
     if (inside(CREEK, x, z)) return 'water';
     var sp = spurAt(x, z);
     if (sp) return sp === 'paved' ? 'road' : 'trail';
@@ -310,7 +350,7 @@ window.ShadetreeDrive = (function () {
     var r = rng(21), trunk = mat(0x4b3a2b), leaf = [mat(0x3f5a35), mat(0x4a6638), mat(0x36502f)], n = 0, i;
     while (n < 110) {
       var x = (r() - 0.5) * 520, z = (r() - 0.5) * 300;
-      if (nearJump(x, z) || mudAt(x, z, 4) || roadAt(x, z).d < 10 || inside(LOT, x, z, 6) || inside(WAY, x, z, 8) || inside(PATCH, x, z, 2) || inside(STORE, x, z, 5) || inside(YARD.east, x, z, 5) || inside(YARD.creek, x, z, 5) || inside(CREEK, x, z, 2) ||
+      if (nearJump(x, z) || mudAt(x, z, 4) || inside(NOTCH, x, z, 3) || (x < -64 && x > -80 && z < -120 && z > -170) || roadAt(x, z).d < 10 || inside(LOT, x, z, 6) || inside(WAY, x, z, 8) || inside(PATCH, x, z, 2) || inside(STORE, x, z, 5) || inside(YARD.east, x, z, 5) || inside(YARD.creek, x, z, 5) || inside(CREEK, x, z, 2) ||
         (x > 80 && x < 100 && z > 45 && z < 90) || (x > 165 && x < 215 && Math.abs(z) < 9) || (x > -55 && x < -27 && z < -45 && z > -128)) continue;
       var h = 4 + r() * 5;
       cyl(sc, 0.25, h * 0.4, x, h * 0.2, z, trunk);
@@ -327,6 +367,61 @@ window.ShadetreeDrive = (function () {
       var a = i / 9 * Math.PI * 2, hill = new THREE.Mesh(new THREE.SphereGeometry(90 + r() * 60, 12, 8), mat(0x566546));
       hill.position.set(Math.cos(a) * 430, -45, Math.sin(a) * 330); hill.scale.y = 0.5; sc.add(hill);
     }
+  }
+
+  function buildNotch(sc, world) {
+    var w = NOTCH.x1 - NOTCH.x0, d = NOTCH.z1 - NOTCH.z0, cx = (NOTCH.x0 + NOTCH.x1) / 2, cz = (NOTCH.z0 + NOTCH.z1) / 2, r = rng(8), i;
+    var geo = new THREE.PlaneGeometry(w, d, w, d);
+    geo.rotateX(-Math.PI / 2);
+    var pos = geo.attributes.position, col = new Float32Array(pos.count * 3), c = new THREE.Color();
+    for (i = 0; i < pos.count; i++) {
+      var x = pos.getX(i) + cx, z = pos.getZ(i) + cz, pd = nearPath(NPATH, x, z).d, steep = -z > 252 && -z < 266 && pd < 5;
+      pos.setY(i, notchAt(x, z) - notchRock(x, z) + 0.014);
+      c.setHex(steep ? 0x8d8a84 : pd < 2.6 ? 0x8a6f4a : 0x5f6c47).multiplyScalar(0.92 + r() * 0.15);
+      col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    geo.computeVertexNormals();
+    sc.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true })));
+    NROCKS.forEach(function (k) { var m = new THREE.Mesh(new THREE.SphereGeometry(k.r, 7, 5), mat(r() < 0.5 ? 0x77746c : 0x8a867b)); m.scale.y = k.h / k.r; m.position.set(k.x, 0, k.z); m.rotation.y = r() * 3; sc.add(m); });
+    for (var z2 = -176; z2 > -204; z2 -= 2.4) [-1, 1].forEach(function (s) {       // walls of boulders: the garden cannot be driven round
+      var bx = nearPath(NPATH, -70, z2).x + s * (7 + r() * 0.8), rr = 1.1 + r() * 0.5, m = new THREE.Mesh(new THREE.SphereGeometry(rr, 7, 5), mat(0x6c6a63));
+      m.scale.y = 0.8; m.position.set(bx, 0.2, z2); m.rotation.y = r() * 3; sc.add(m); world.rounds.push({ x: bx, z: z2, r: rr * 0.9 });
+    });
+    var pond = new THREE.Mesh(new THREE.CircleGeometry(1, 24), mat(0x2f6680, { transparent: true, opacity: 0.86 }));
+    pond.rotation.x = -Math.PI / 2; pond.scale.set(POND.rx * 0.97, POND.rz * 0.97, 1); pond.position.set(POND.x, 0.05, POND.z); sc.add(pond);
+    signpost(sc, ['THE NOTCH', 'built rigs only'], -68, -168, Math.PI / 2);
+    signpost(sc, ['DEEP WATER'], -60, -211, Math.PI / 2);
+    // the top: a flag, a bench, and the whole valley
+    var ty = notchAt(NTOP.x, NTOP.z);
+    cyl(sc, 0.05, 4, NTOP.x + 3, ty + 2, NTOP.z - 3, 0xd8d8d8); box(sc, 1.1, 0.6, 0.03, NTOP.x + 3.55, ty + 3.6, NTOP.z - 3, 0xc9302a);
+    box(sc, 1.8, 0.08, 0.45, NTOP.x - 3, ty + 0.5, NTOP.z - 4, 0x6b4a2e); box(sc, 1.8, 0.5, 0.08, NTOP.x - 3, ty + 0.8, NTOP.z - 4.25, 0x6b4a2e);
+    box(sc, 0.1, 0.5, 0.4, NTOP.x - 3.8, ty + 0.25, NTOP.z - 4, 0x3a2a1c); box(sc, 0.1, 0.5, 0.4, NTOP.x - 2.2, ty + 0.25, NTOP.z - 4, 0x3a2a1c);
+    world.rounds.push({ x: NTOP.x + 3, z: NTOP.z - 3, r: 0.2, a: true });
+  }
+  // Lamps that come on after dark: the shop, the parts counter, both yards. A fire in a drum at the creek yard.
+  function buildLights(sc, world) {
+    world.poles = [];
+    function post(x, z, h) {
+      cyl(sc, 0.07, h, x, h / 2, z, 0x4a4e54); box(sc, 0.9, 0.06, 0.06, x + 0.4, h, z, 0x4a4e54);
+      var bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 6), new THREE.MeshBasicMaterial({ color: 0x77736a })); bulb.position.set(x + 0.8, h - 0.12, z); sc.add(bulb);
+      var light = new THREE.PointLight(0xffd9a0, 0, 34, 1.4); light.position.set(x + 0.8, h - 0.4, z); sc.add(light);
+      world.rounds.push({ x: x, z: z, r: 0.14 }); world.poles.push({ light: light, bulb: bulb, k: 1 });
+    }
+    post(LOT.x1 + 1.2, LOT.z0 + 2, 5.5); post(LOT.x0 - 1.2, LOT.z0 + 6, 5.5);
+    post(STORE.x0 - 1, STORE.z0 + 1, 5.5); post(STORE.x1 + 1, STORE.z0 + 1, 5.5);
+    post(YARD.east.x0 - 1.5, -7, 5.5); post(YARD.east.x0 + 24, 20, 5.5);
+    post(YARD.creek.x0 + 30, YARD.creek.z1 + 1.5, 5.5);
+    var fx = YARD.creek.x0 + 12, fz = YARD.creek.z1 - 8;                           // Dusty's fire drum
+    cyl(sc, 0.32, 0.9, fx, 0.45, fz, 0x3a2a22); world.rounds.push({ x: fx, z: fz, r: 0.36 });
+    var flame = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.6, 6), new THREE.MeshBasicMaterial({ color: 0xff8a2a })); flame.position.set(fx, 1.1, fz); sc.add(flame);
+    var fire = new THREE.PointLight(0xff8a3a, 0.5, 20, 1.5); fire.position.set(fx, 1.4, fz); sc.add(fire);
+    world.fire = { light: fire, flame: flame };
+    // rain: streaks falling in a box that follows the camera
+    var N = 420, rp = new Float32Array(N * 6), rr = rng(4);
+    for (var i = 0; i < N; i++) { var x = (rr() - 0.5) * 44, y = rr() * 22, z = (rr() - 0.5) * 44; rp.set([x, y, z, x + 0.05, y - 0.7, z], i * 6); }
+    world.rain = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(rp, 3)), new THREE.LineBasicMaterial({ color: 0xc9d6de, transparent: true, opacity: 0 }));
+    world.rain.frustumCulled = false; world.rain.visible = false; sc.add(world.rain);
   }
 
   function buildJumps(sc) {
@@ -438,6 +533,8 @@ window.ShadetreeDrive = (function () {
     box(body, 0.46, 0.12, 0.46, 0.4, 1.06, -0.36, 0x3a3027); box(body, 0.46, 0.12, 0.46, -0.4, 1.06, -0.36, 0x3a3027);
     P.spare = cyl(body, 0.37, 0.24, 0, 1.05, -1.9, dark); P.spare.rotation.x = Math.PI / 2;
     P.paint = paint;
+    P.snorkel = new THREE.Group(); body.add(P.snorkel); box(P.snorkel, 0.09, 1.0, 0.09, -0.86, 1.6, 0.3, dark); box(P.snorkel, 0.09, 0.09, 0.6, -0.86, 1.14, 0.6, dark); box(P.snorkel, 0.14, 0.16, 0.14, -0.86, 2.14, 0.33, dark); P.snorkel.visible = false;
+    P.skid = box(body, 1.1, 0.04, 1.5, 0, 0.38, 0.7, 0x9a9ea4); P.skid.visible = false;
     box(body, 0.44, 0.16, 0.2, 0, 0.7, 1.84, dark); cyl(body, 0.07, 0.3, 0, 0.7, 1.9, 0x8b8f92, null, 8).rotation.z = Math.PI / 2;            // winch
     P.pipe = new THREE.Group(); P.pipe.position.set(-0.52, 0.44, -1.2); body.add(P.pipe);                 // tailpipe, hinged where it leaves the muffler
     cyl(P.pipe, 0.045, 0.75, 0, 0, -0.37, 0x6f7479, null, 8).rotation.x = Math.PI / 2;
@@ -586,6 +683,8 @@ window.ShadetreeDrive = (function () {
     world.car = buildCar(sc);
     buildPlaces(sc, world);
     buildJumps(sc);
+    buildNotch(sc, world);
+    buildLights(sc, world);
     world.line = new THREE.Line(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3)), new THREE.LineBasicMaterial({ color: 0x1b1b1b }));
     world.line.frustumCulled = false; world.line.visible = false; sc.add(world.line);
     var mr = rng(13);
@@ -657,8 +756,10 @@ window.ShadetreeDrive = (function () {
   // A hit: where on the Jeep, and how hard. data/drive.js says what lives there and how much it takes.
   function crash(zone, mph, who) {
     var got = [];
+    if (zone === 'under' && (G.o.upgrades || {}).skid) mph *= 0.5;                        // the skid plate takes it
     (D.drive.crash[zone] || []).forEach(function (row) { if (mph >= row[0]) addDamage(row[1], mph, got, true); });
     if (zone !== 'under' && zone !== 'bump') G.hits++;
+    if (G.sfx) G.sfx.push(['crash', Math.min(1, 0.25 + mph / 30)]);
     G.shake = Math.max(G.shake, Math.min(1, mph / 12)); G.thump = Math.max(G.thump, Math.min(1, mph / 14)); G.sus.hv -= Math.min(2.5, mph / 8);
     status((who ? 'Hit ' + who + ' at ' : 'Hit at ') + Math.max(1, Math.round(mph)) + ' mph, ' + ZONE[zone] + '. ' + (got.length ? got.join('. ') + '.' : 'No damage.'), got.length ? 'bad' : 'warn');
     if (zone !== 'under' && zone !== 'bump') once('hit', function () { tell(line('hit')); });
@@ -697,6 +798,11 @@ window.ShadetreeDrive = (function () {
     W.puffs.forEach(function (p) { p.life = 0; p.mesh.visible = false; });
     W.car.shaft.visible = false; W.car.hood.rotation.x = 0; W.car.kink = 0;
     G.w = 0; G.drift = 0; G.sink = 0; G.muddy = 0; G.airPV = 0; G.bogT = 0;
+    G.sfx = [];
+    G.time = 0; G.lightsOn = false; G.rainOn = false; G.rain = 0; G.wet = 0; G.wxNext = 260 + Math.random() * 240; G.rolled = 0; G.rollA = 0; G.tipT = 0; G.righting = 0; G.hung = false;
+    var Ub = o.upgrades || {}, car0 = W.car;
+    car0.liftY = (Ub.lift ? 0.1 : 0) + (Ub.tires ? 0.045 : 0); car0.P.snorkel.visible = !!Ub.snorkel; car0.P.skid.visible = !!Ub.skid;
+    car0.wheels.forEach(function (w) { var s = Ub.tires ? 1.12 : 1; w.pivot.scale.setScalar(s); w.pivot.position.y = 0.38 * s; });
     G.winch = null; G.towed = null; G.towT = 0; G.lap = null; G.hill = null; G.run = null; G.earned = 0; G.runs = 0; G.lastLap = 0;
     applyDents(G.dent);
     host.innerHTML = '<div class="drv"><div class="drv-canvas"></div>' +
@@ -709,7 +815,7 @@ window.ShadetreeDrive = (function () {
       '<div><span class="k">Coolant &deg;F</span><span class="v" data-g="temp">0</span></div>' +
       '<div class="lamps"><span class="lamp" data-g="cel">CHECK ENGINE</span><span class="lamp" data-g="oillamp">OIL</span><span class="lamp" data-g="lowlamp">4-LO</span></div></div>' +
       '<p class="drv-status" data-g="status" role="status"></p><p class="drv-radio"><button type="button" data-d="radioprev" aria-label="Previous station">&#9664;</button><span data-g="radio"></span><button type="button" data-d="radionext" aria-label="Next station">&#9654;</button><button type="button" data-d="radiotoggle">On / off</button></p></div>' +
-      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake &middot; L low range &middot; E winch &middot; I ignition &middot; H horn &middot; R radio &middot; N night &middot; Enter CB &middot; V talk &middot; C camera &middot; B back on the road &middot; Esc end</div>' +
+      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake &middot; L low range &middot; E winch &middot; F lights &middot; M weather &middot; I ignition &middot; H horn &middot; R radio &middot; N time of day &middot; Enter CB &middot; V talk &middot; C camera &middot; B back on the road &middot; Esc end</div>' +
       '<div class="drv-cb card" style="display:none"><div class="who sub"></div><div class="log"></div><input type="text" maxlength="140" placeholder="CB: Enter, type, Enter. Hold V to speak." aria-label="CB message"></div>' +
       '<div class="drv-place"></div><div class="drv-result"></div></div>';
     host.querySelector('.drv-canvas').appendChild(W.renderer.domElement);
@@ -752,7 +858,20 @@ window.ShadetreeDrive = (function () {
       noise.connect(filter('bandpass', 95, 1.2, rumble)); noise.connect(filter('lowpass', 240, 0.7, thump));
       noise.start();
       var horn = gain(0); osc('square', 415, filter('lowpass', 1500, 1, horn)); osc('square', 523, filter('lowpass', 1500, 1, horn));
-      return { ac: ac, out: out, eng: eng, lp: lp, o1: o1, o2: o2, o3: o3, squeal: squeal, wind: wind, rumble: rumble, thump: thump, horn: horn };
+      // what the tires are on: gravel hiss on dirt, a wet slop in mud, a rush in water, rain on the hood; and the winch motor
+      var gravel = gain(0), slop = gain(0), wash = gain(0), rain = gain(0), winch = gain(0);
+      noise.connect(filter('bandpass', 1100, 0.5, gravel)); noise.connect(filter('bandpass', 330, 2.5, slop)); noise.connect(filter('bandpass', 1700, 0.4, wash)); noise.connect(filter('highpass', 4200, 0.5, rain));
+      var wlp = filter('bandpass', 620, 5, winch), w1 = osc('sawtooth', 148, wlp), w2 = osc('square', 297, gain(0.3, wlp));
+      // one-off noises: a landing, a crash, a splash
+      function hit(kind, vol) {
+        var t = ac.currentTime, g = gain(0), src = ac.createBufferSource(), f = filter(kind === 'crash' ? 'bandpass' : 'lowpass', kind === 'crash' ? 900 : kind === 'splash' ? 1800 : 160, kind === 'crash' ? 0.6 : 0.8, g);
+        src.buffer = buf; src.connect(f); src.start(t, Math.random()); src.stop(t + 0.9);
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(Math.min(1, vol), t + 0.008); g.gain.exponentialRampToValueAtTime(0.001, t + (kind === 'splash' ? 0.8 : kind === 'crash' ? 0.5 : 0.28));
+        if (kind === 'crash') f.frequency.exponentialRampToValueAtTime(220, t + 0.4);
+        if (kind !== 'splash') { var o = ac.createOscillator(), og = gain(0); o.type = 'sine'; o.frequency.setValueAtTime(kind === 'crash' ? 110 : 70, t); o.frequency.exponentialRampToValueAtTime(38, t + 0.2); o.connect(og); og.gain.setValueAtTime(Math.min(0.9, vol), t); og.gain.exponentialRampToValueAtTime(0.001, t + 0.3); o.start(t); o.stop(t + 0.35); }
+      }
+      return { ac: ac, out: out, eng: eng, lp: lp, o1: o1, o2: o2, o3: o3, squeal: squeal, wind: wind, rumble: rumble, thump: thump, horn: horn,
+        gravel: gravel, slop: slop, wash: wash, rain: rain, winch: winch, w1: w1, w2: w2, hit: hit };
     } catch (err) { return null; }
   }
 
@@ -907,7 +1026,9 @@ window.ShadetreeDrive = (function () {
     else if (key === 'e') winchKey();
     else if (key === 'r') radioKey('toggle');
     else if (key === 'l') lowRange();
-    else if (key === 'n' && !G.over) { G.night = !G.night; status(G.night ? (lightsWork() ? 'Night. Headlights on.' : 'Night, and no headlights: they are wired to nothing.') : 'Day.', G.night && !lightsWork() ? 'warn' : ''); }
+    else if (key === 'n' && !G.over) { G.time = (G.time + 1) % TIMES.length; G.night = TIMES[G.time].dark > 0.5; G.lightsOn = TIMES[G.time].dark > 0.3; status(TIMES[G.time].n + '.' + (G.lightsOn ? (lightsWork() ? ' Headlights on.' : ' No headlights: they are wired to nothing.') : ''), G.lightsOn && !lightsWork() ? 'warn' : ''); }
+    else if (key === 'f' && !G.over) { G.lightsOn = !G.lightsOn; status(!lightsWork() ? 'No headlights: they are wired to nothing.' : G.lightsOn ? 'Headlights on.' : 'Headlights off.', lightsWork() ? '' : 'warn'); }
+    else if (key === 'm' && !G.over) { G.rainOn = !G.rainOn; G.wxNext = G.t + 400; status(G.rainOn ? 'Rain coming in. The road will be slick and the creek will rise.' : 'Clearing up.', ''); }
     else if (key === 't') radioKey('next');
   }
   function onClick(e) {
@@ -943,23 +1064,50 @@ window.ShadetreeDrive = (function () {
   }
   function recover() {
     if (G.over || G.stage === 0) return;
-    G.place = null; G.winch = null;
+    G.place = null; G.winch = null; G.rolled = 0; G.righting = 0; G.hung = false; G.tipT = -1;
+    if (inside(NOTCH, G.x, G.z, 6)) { G.x = -72; G.z = -160; G.h = Math.PI; G.v = 0; G.steer = 0; G.off++; status('Pushed back to the bottom of the Notch.', ''); return; }
     var r = roadAt(G.x, G.z), p = pathAt(clamp(r.s, 0, 2 * L + 2 * Math.PI * RAD - 0.01));
     G.x = p.x; G.z = p.z; G.h = p.h; G.v = 0; G.steer = 0; G.off++;
     status('Pushed back onto the road.', '');
+  }
+
+  // ----- going over -----
+  // Cornering force, a side slope and a sideways slide all push the same way. Past the limit it lies down on its side.
+  function tipCheck(dt, dirt, speed, U) {
+    if (G.rolled) {
+      G.rollA += (G.rolled * 1.48 - G.rollA) * Math.min(1, dt * 5);
+      if (G.righting) { G.righting -= dt; if (G.righting <= 0) { G.rolled = 0; G.righting = 0; G.winch = null; G.tipT = -2; status('Back on its wheels. Check it over.', ''); } }
+      if (G.eng === 'on' && (G.rollT += dt) > 2.5) { G.eng = 'off'; }
+      return;
+    }
+    G.rollA += (0 - G.rollA) * Math.min(1, dt * 4);
+    if (G.air || G.stage === 0) { G.tipT = Math.min(G.tipT, 0); return; }
+    var limit = 0.8 - (U.lift ? 0.12 : 0) - (U.tires ? 0.03 : 0), T = 0.75 * G.lat / 9.81 + G.tilt + (dirt ? G.drift * Math.min(speed, 15) / 45 : 0);
+    G.tipT = Math.abs(T) > limit && (speed > 1.5 || Math.abs(G.tilt) > limit) ? G.tipT + dt : Math.min(0, G.tipT + dt);
+    if (Math.abs(T) > limit * 0.85 && G.tipT >= 0 && speed > 3) once('tippy', function () { tell('It is getting light on one side. Slow down or turn downhill.'); });
+    if (G.tipT > 0.22) {
+      G.rolled = T > 0 ? 1 : -1; G.rollT = 0; G.tipT = 0; G.winch = null;
+      var mphNow = speed * MPH;
+      crash(T > 0 ? 'sideR' : 'sideL', 6 + mphNow * 0.5);
+      G.v *= 0.3; G.drift = 0;
+      status('It went over. Winch it back onto its wheels (E), or call for a push (B).', 'bad');
+      once('rolled', function () { tell('Everybody does it once. Hook the winch to something and pull it back over.'); });
+    }
   }
 
   // ----- the winch -----
   // E hooks the line to the nearest tree, post or Jeep and winds in. Hooked to another Jeep, hold the handbrake and it is them that moves.
   function winchKey() {
     if (G.over) return;
+    if (G.righting) return;
     if (G.winch) { G.winch = null; status('Line stowed.', ''); return; }
     var f = fwd(), bx = G.x + f.x * 1.9, bz = G.z + f.z * 1.9, best = null;
     function offer(x, z, id, name) { var d = Math.hypot(x - bx, z - bz); if (d > 3.5 && d < 32 && (!best || d < best.d)) best = { x: x, z: z, d: d, id: id || null, name: name || '' }; }
     if (online() && W.ghosts) Object.keys(W.ghosts).forEach(function (id) { var g = W.ghosts[id]; if (remote[id] && g.car.group.visible && !onPremises(g.x, g.z)) offer(g.x, g.z, id, g.name); });
     if (!best) W.rounds.forEach(function (c) { if (c.a) offer(c.x, c.z); });                   // another Jeep first: that is who needs the help, or who can give it
-    if (!best) { status('Nothing solid within reach of the line.', 'warn'); return; }
+    if (!best) { status('Nothing solid within reach of the line.' + (G.rolled ? ' B calls for a push.' : ''), 'warn'); return; }
     G.winch = best;
+    if (G.rolled) { G.righting = 2.6; status('Hooked. Pulling it back over.', ''); return; }
     status(best.id ? 'Hooked to ' + best.name + '. Winding in. Hold Space and it is them that moves.' : 'Hooked. Winding in. E lets go.', '');
   }
   function hauled(tx, tz, dt) {                                // dragged by a line towards a point: slowly, nose first, and up out of the mud
@@ -974,7 +1122,7 @@ window.ShadetreeDrive = (function () {
   function winchStep(dt, hand) {
     if (G.towed) { if (G.t > G.towed.until || G.air) G.towed = null; else hauled(G.towed.x, G.towed.z, dt); }
     var wn = G.winch;
-    if (!wn) return;
+    if (!wn || G.rolled) return;
     if (wn.id) { var g = W.ghosts && W.ghosts[wn.id]; if (!g || !remote[wn.id]) { G.winch = null; status('The line went slack.', ''); return; } wn.x = g.x; wn.z = g.z; }
     var f = fwd(), d = Math.hypot(wn.x - G.x - f.x * 1.9, wn.z - G.z - f.z * 1.9);
     if (d > 36) { G.winch = null; status('Out of line.', 'warn'); return; }
@@ -1010,6 +1158,11 @@ window.ShadetreeDrive = (function () {
       G.hill = null;
       shout('Hill climb ' + ht.toFixed(1) + ' s' + (hb ? (REC.hill ? '. New best, was ' + REC.hill.toFixed(1) + ' s.' : '. First one on the board.') : '. Best is ' + REC.hill.toFixed(1) + ' s.'));
       if (hb) { REC.hill = Math.round(ht * 10) / 10; saveRec(); }
+    }
+    if (!G.been.notch && Math.hypot(G.x - NTOP.x, G.z - NTOP.z) < 5) {
+      G.been.notch = true; REC.notch = (REC.notch || 0) + 1; saveRec();
+      shout('The top of the Notch.' + (REC.notch === 1 ? ' First time up.' : ''));
+      tell('You can see the whole valley from up there. Not many rigs make it. Mind the way down: it is steeper than it looked coming up.');
     }
     // a parts run against the clock
     if (G.run && G.t > G.run.until) { status('Too slow. ' + cap1(G.run.cargo) + ' went to somebody else.', 'warn'); tell('Dusty will not be pleased. He will get over it.'); G.run = null; G.taskKey = ''; }
@@ -1058,6 +1211,11 @@ window.ShadetreeDrive = (function () {
     G.cut = Math.max(0, G.cut - dt);
     var running = G.eng === 'on' && G.cut <= 0;
 
+    // weather: rain comes and goes; the ground stays wet for a while after
+    var U = G.o.upgrades || {};
+    if (G.free && G.t > G.wxNext) { G.rainOn = !G.rainOn; G.wxNext = G.t + 150 + Math.random() * 240; status(G.rainOn ? 'Rain coming in.' : 'Clearing up.', ''); }
+    G.rain = clamp(G.rain + (G.rainOn ? dt : -dt) * 0.25, 0, 1);
+    G.wet = clamp(G.wet + (G.rain > 0.5 ? dt / 45 : -dt / 120), 0, 1);
     // the ground under the axles
     var f = fwd(), hf = ground(G.x + f.x * 1.22, G.z + f.z * 1.22), hr = ground(G.x - f.x * 1.22, G.z - f.z * 1.22);
     var slope = (hf - hr) / 2.44, surf = surface(G.x, G.z), dirt = surf === 'trail' || surf === 'grass' || surf === 'water' || surf === 'mud', GR = GRIP[surf] || GRIP.road;
@@ -1076,6 +1234,7 @@ window.ShadetreeDrive = (function () {
         var impact = (gvy - G.vy) * (1 + 1.5 * flat + 1.2 * side), far = Math.hypot(G.x - G.airFrom.x, G.z - G.airFrom.z);
         G.air = false; G.y = yg; G.landed = { off: off, impact: impact };
         S.pv += clamp(-off * 3, -1.5, 1.5); G.v *= 1 - Math.min(0.35, flat * 0.5 + side * 0.6);
+        if (G.airT > 0.25) G.sfx.push(['land', Math.min(1, impact / 8)]);
         S.hv -= Math.min(3.2, impact * 0.5); G.thump = Math.max(G.thump, Math.min(1, impact / 7)); G.shake = Math.max(G.shake, Math.min(1, impact / 9));
         if (G.airT > 0.3) {
           G.bestAir = Math.max(G.bestAir, far); status('Air: ' + far.toFixed(0) + ' m, ' + G.airT.toFixed(1) + ' s.', ''); G.taskKey = '';
@@ -1101,6 +1260,7 @@ window.ShadetreeDrive = (function () {
     var soft = k.soft ? 0.5 : 1, up = k.up ? 1 : 0, down = k.down ? 1 : 0, stopped = Math.abs(G.v) < 0.3;
     var gas = (G.dir > 0 ? up : down) * soft, brake = G.dir > 0 ? down : up;
     if (stopped && brake && !gas && Math.abs(slope) < 0.08) { G.hold += dt; if (G.hold > 0.25) { G.dir = -G.dir; G.hold = 0; gas = brake * soft; brake = 0; } } else G.hold = 0;
+    if (G.rolled) { gas = 0; brake = 1; }
     var hand = !!k.hand && !brake;                             // the handbrake only holds the back wheels
     if (hand) brake = 0.55;
     G.braking = brake > 0;
@@ -1119,11 +1279,11 @@ window.ShadetreeDrive = (function () {
     if (has('stumble') && thr > 0.7 && acc('stumble', running) > 1.2) incident('stumble', 'note');
 
     // drive: what the engine can push, what the ground will take, and the hill
-    var a = 0;
+    var a = 0, gk = dirt ? 1 - 0.15 * G.rain : 1 - 0.28 * G.rain;                        // rain: slick on the road, greasy off it
     G.spin = false;
     if (running && G.drive) {
       a = thr * Math.min(P.grip * (G.low ? P.lowRatio : 1), P.watts * mul / (P.mass * Math.max(speed, 3)));
-      var trac = (G.low ? GR.lo : GR.hi) - (surf === 'mud' ? G.sink * (G.low ? 0.6 : 1.2) : 0);
+      var trac = ((G.low ? GR.lo : GR.hi) + (dirt ? (U.lockers ? 1.6 : 0) + (U.tires ? 0.5 : 0) : 0)) * gk - (surf === 'mud' ? G.sink * (G.low ? 0.6 : 1.2) : 0);
       if (surf === 'mud') { if (a > trac) { G.spin = thr > 0.7; a = trac * (G.spin ? 0.75 : 1); } }      // in mud a light foot hooks up and a heavy one digs
       else if (a > trac) { a = trac * 0.85; G.spin = true; }
       if (G.low && speed > 8.5) a = 0;
@@ -1137,13 +1297,13 @@ window.ShadetreeDrive = (function () {
     G.v += a * dt;
     // mud: sit and spin and it digs itself in; keep moving and it does not
     if (surf === 'mud') {
-      G.sink = clamp(G.sink + (speed < 2 ? (G.spin ? 0.5 : -0.15) : -0.25) * dt, 0, 1);
+      G.sink = clamp(G.sink + (speed < 2 ? (G.spin ? 0.5 * (1 + G.wet) : -0.15) : -0.25) * dt, 0, 1);
       G.muddy = Math.min(1, G.muddy + (speed > 1 || G.spin ? 0.22 : 0.02) * dt);
       if (speed < 0.6 && thr > 0.5 && (G.bogT += dt) > 1.8) { G.bogT = -6; status(G.low ? 'Bogged. Ease off, then a steady foot.' : 'Bogged. Low range (L), and a steady foot.', 'warn'); once('bog', function () { tell('Mud wants momentum. Go in with some speed and do not lift. Stuck already? Low range, and do not spin it.'); }); }
     } else { G.sink = Math.max(0, G.sink - dt * 2); G.bogT = 0; }
     var longUse = Math.abs(a - 0) + brake * GR.brake;                                  // how much of the grip is spent going and stopping
     var res = 0.22 + 0.0008 * G.v * G.v + GR.drag + (surf === 'mud' ? G.sink * 0.8 + 0.025 * G.v * G.v : 0) + (running && G.drive ? (G.low ? 1.6 : 0.5) * (1 - thr) : 0) +
-      brake * GR.brake + (G.dragging ? 2.5 : 0) + (G.eng === 'dead' ? 1.2 : 0) + Math.abs(G.drift) * 5;
+      brake * GR.brake * gk + (G.hung ? 9 : 0) + (surf === 'mud' ? G.wet * 0.5 : 0) + (G.dragging ? 2.5 : 0) + (G.eng === 'dead' ? 1.2 : 0) + Math.abs(G.drift) * 5;
     if (G.air) res = 0.1;
     if (Math.abs(G.v) <= res * dt) { if (Math.abs(a) <= res) G.v = 0; } else G.v -= Math.sign(G.v) * res * dt;
     if (G.dir < 0) G.v = Math.max(G.v, -5.5);
@@ -1159,6 +1319,7 @@ window.ShadetreeDrive = (function () {
 
     // steering
     var want = ((k.left ? 1 : 0) - (k.right ? 1 : 0)) * 0.6 / (1 + Math.pow(speed / 11, 2));
+    if (G.rolled) want = 0;
     if (has('steerbind') && want > 0.035) { want = 0.035; if (speed > 2 && acc('bind', true) > 0.8) incident('steerbind', 'note'); }
     var rate = 2.4 * (has('heavysteer') ? 0.3 : 1) * dt;
     if (has('heavysteer') && want && speed > 2 && acc('heavy', true) > 1.5) incident('heavysteer', 'note');
@@ -1166,8 +1327,8 @@ window.ShadetreeDrive = (function () {
     var bias = has('pull') ? (G.fx.pull.dir || 1) * 0.014 * Math.min(1, speed / 6) : 0;
     if (bias && speed > 7 && acc('pull', true) > 2.5) incident('pull', 'note');
     // What the front tires are asked for, and what they have left after braking or driving: ask for more and it pushes wide.
-    var ask = G.v / 2.4 * Math.tan(G.steer + bias), spent = Math.min(1, longUse / GR.brake), have = GR.lat * Math.sqrt(1 - 0.7 * spent * spent), lim = have / Math.max(speed, 0.1);
-    var over = Math.abs(ask) * speed / GR.lat, yaw = clamp(ask, -lim, lim);
+    var ask = G.v / 2.4 * Math.tan(G.steer + bias), spent = Math.min(1, longUse / GR.brake), glat = (GR.lat + (dirt && U.tires ? 0.6 : 0)) * gk, have = glat * Math.sqrt(1 - 0.7 * spent * spent), lim = have / Math.max(speed, 0.1);
+    var over = Math.abs(ask) * speed / glat, yaw = clamp(ask, -lim, lim);
     G.slide = Math.max(0, Math.min(1, (Math.abs(ask) / lim - 0.85) * 4)) * (speed > 5 ? 1 : 0);
     G.w += (yaw - G.w) * Math.min(1, dt * 8);                                          // it takes a moment to answer the wheel
     // The back end: it steps out when the rear tires are unloaded or overpowered in a corner, and comes back when you ease off the cause.
@@ -1177,11 +1338,12 @@ window.ShadetreeDrive = (function () {
     if (Math.abs(G.drift) > 0.12) G.slide = Math.max(G.slide, Math.min(1, Math.abs(G.drift) * 3));
     if (G.air) { G.w = 0; G.slide = 0; G.drift = was; }
     G.h += G.w * dt + (G.drift - was); G.lat = G.w * G.v;
+    tipCheck(dt, dirt, speed, U);
     var px = G.x, pz = G.z, pfx = G.x + f.x * 1.22, go = G.h - G.drift;                // it travels where the tires point it, not where the nose does
     G.x += Math.sin(go) * G.v * dt; G.z += Math.cos(go) * G.v * dt;
     // the tall end and the sides of a ramp are a wall
     var lead = 1.22 * Math.sign(G.v || 1);
-    if (!G.air && jumpAt(G.x + Math.sin(G.h) * lead, G.z + Math.cos(G.h) * lead) - G.y > 0.55) {
+    if (!G.air && jumpAt(G.x + Math.sin(G.h) * lead, G.z + Math.cos(G.h) * lead) > 0.3 && jumpAt(G.x + Math.sin(G.h) * lead, G.z + Math.cos(G.h) * lead) - G.y > 0.55) {
       G.x = px; G.z = pz;
       if (speed > 0.9 && G.t - G.lastHit > 0.6) crash(G.v > 0 ? 'front' : 'rear', speed * MPH);
       G.lastHit = G.t; G.v *= -0.15;
@@ -1206,12 +1368,17 @@ window.ShadetreeDrive = (function () {
     // water and rocks
     if (surf === 'water' && !G.air) {
       if (speed > 1.5 && Math.random() < dt * 20) puff(G.x + (Math.random() - 0.5) * 1.6, G.y + 0.5, G.z + (Math.random() - 0.5) * 2, 0xdfeaf0, 0.5, 2.2, 0.6);
-      if (mph > 14 && G.eng === 'on') { G.eng = 'off'; G.wetUntil = G.t + 4; status('Too fast into the water. It drowned the ignition. Let it sit, then press I.', 'bad'); once('wet', function () { tell('Walking pace through water. Always.'); }); }
+      var deep = waterDepth(G.x, G.z) + G.wet * 0.25;
+      if (G.eng === 'on' && !U.snorkel && (deep > 0.6 || mph > 14 - 5 * G.wet)) { G.eng = 'off'; G.wetUntil = G.t + (deep > 0.6 ? 6 : 4); G.sfx.push(['splash', 0.8]); status(deep > 0.6 ? 'Water over the air intake. It drowned. Winch out (E) or call for a push (B).' : 'Too fast into the water. It drowned the ignition. Let it sit, then press I.', 'bad'); once('wet', function () { tell(deep > 0.6 ? 'That is deeper than the intake. Without a snorkel it stops right there, every time.' : 'Walking pace through water. Always.'); }); }
     }
-    if (!G.air && rockAt(G.x + Math.sin(G.h) * 1.2, G.z + Math.cos(G.h) * 1.2) > 0.1) {
+    if (!G.air && rockAt(G.x + Math.sin(G.h) * 1.2, G.z + Math.cos(G.h) * 1.2) + notchRock(G.x + Math.sin(G.h) * 1.2, G.z + Math.cos(G.h) * 1.2) > 0.1) {
       G.jolt = Math.max(G.jolt || 0, Math.min(1, speed / 5));
       if (mph > 9 && G.t > G.rockT) { G.rockT = G.t + 1.5; crash('under', mph); status('That was a rock. Crawl through these.', 'warn'); }
     }
+    // a rock taller than the belly: it sits on it, wheels hanging
+    var clear = 0.22 + (U.lift ? 0.1 : 0) + (U.tires ? 0.04 : 0), under = G.air ? 0 : notchRock(G.x, G.z), wasHung = G.hung;
+    G.hung = under > clear;
+    if (G.hung && !wasHung) { if (mph > 4) crash('under', mph + 3); G.v *= 0.2; status('High-centred on a rock. Winch off it (E), or call for a push (B).', 'warn'); once('hung', function () { tell('That rock is taller than your belly. A lift and bigger tires, or a better line.'); }); }
     if (G.free) challenges(surf, speed);
     // stopping somewhere with a counter
     var here = placeAt(G.x, G.z);
@@ -1444,16 +1611,16 @@ window.ShadetreeDrive = (function () {
   }
   function draw(dt) {
     var c = W.car, f = fwd(), speed = Math.abs(G.v), S = G.sus;
-    c.group.position.set(G.x, G.y + G.jolt * 0.05 - G.sink * 0.13, G.z);
-    c.group.rotation.set(-Math.atan(G.slope), G.h, Math.atan(G.tilt));
-    c.body.rotation.z = S.r; c.body.rotation.x = S.p; c.body.position.y = S.h + (G.dragging ? -0.06 : 0);
+    c.group.position.set(G.x, G.y + G.jolt * 0.05 - G.sink * 0.13 + Math.abs(Math.sin(G.rollA)) * 0.55, G.z);
+    c.group.rotation.set(-Math.atan(G.slope), G.h, Math.atan(G.tilt) + G.rollA);
+    c.body.rotation.z = S.r; c.body.rotation.x = S.p; c.body.position.y = S.h + (G.dragging ? -0.06 : 0) + (c.liftY || 0);
     c.wheels.forEach(function (w) {
       w.spin.rotation.x += (G.spin && !w.front ? G.dir * 14 : G.v / 0.38) * dt;
       var wob = (w.front ? c.wobF && w.left : c.wobR && !w.left) ? 0.09 * Math.sin(w.spin.rotation.x) : 0;       // a bent rim or axle shaft wobbles as it turns
       w.pivot.rotation.y = (w.front ? G.steer + (w.left ? c.toeL || 0 : c.toeR || 0) : 0) + wob;
     });
     c.body.rotation.y = c.crab || 0;
-    W.line.visible = !!G.winch;
+    W.line.visible = !!G.winch && !G.over;
     if (G.winch) { var lp = W.line.geometry.attributes.position; lp.setXYZ(0, G.x + f.x * 1.9, G.y + 0.72, G.z + f.z * 1.9); lp.setXYZ(1, G.winch.x, ground(G.winch.x, G.winch.z) + 0.9, G.winch.z); lp.needsUpdate = true; }
     if (G.muddy !== c.muddyShown) {
       c.muddyShown = G.muddy;
@@ -1463,16 +1630,24 @@ window.ShadetreeDrive = (function () {
     c.P.wheel.rotation.z = -G.steer * 5;
     c.hood.rotation.x += ((G.inc.hoodup ? -1.25 : c.kink || 0) - c.hood.rotation.x) * Math.min(1, dt * 6);
     c.P.brake.forEach(function (b) { b.material.color.setHex(G.braking ? 0xff2a1a : 0x5a0d0a); });
-    G.dark += ((G.night ? 1 : 0) - G.dark) * Math.min(1, dt * 1.5);
-    if (G.dark !== W.darkShown) {
-      W.darkShown = G.dark;
-      var sky = new THREE.Color(0x9fb0bd).lerp(new THREE.Color(0x0a0d14), G.dark);
-      W.scene.background.copy(sky); W.scene.fog.color.copy(sky);
-      W.hemi.intensity = 0.95 - 0.8 * G.dark; W.sun.intensity = 0.75 - 0.7 * G.dark;
+    var tm = TIMES[G.time], kk = Math.min(1, dt * 1.5), fogN = tm.fog[0] * (1 - 0.6 * G.rain), fogF = tm.fog[1] * (1 - 0.6 * G.rain);
+    G.dark += (tm.dark - G.dark) * kk;
+    W.skyC = W.skyC || new THREE.Color();
+    W.skyC.setHex(tm.sky).lerp(new THREE.Color(tm.dark > 0.9 ? 0x07090d : 0x6d767d), G.rain * 0.65);
+    W.scene.background.lerp(W.skyC, kk); W.scene.fog.color.copy(W.scene.background);
+    W.scene.fog.near += (fogN - W.scene.fog.near) * kk; W.scene.fog.far += (fogF - W.scene.fog.far) * kk;
+    W.hemi.intensity = 0.95 - 0.8 * G.dark - 0.12 * G.rain; W.sun.intensity = Math.max(0, 0.75 - 0.72 * G.dark - 0.3 * G.rain);
+    W.poles.forEach(function (p) { p.light.intensity = 1.5 * clamp(G.dark * 1.6 - 0.3, 0, 1); p.bulb.material.color.setHex(G.dark > 0.25 ? 0xffe6b0 : 0x77736a); });
+    W.fire.light.intensity = (0.25 + 1.2 * G.dark) * (0.8 + 0.2 * Math.sin(G.t * 13) + 0.1 * Math.sin(G.t * 31)); W.fire.flame.scale.y = 0.85 + 0.25 * Math.sin(G.t * 11);
+    W.rain.visible = G.rain > 0.03;
+    if (W.rain.visible) {
+      var rp = W.rain.geometry.attributes.position, fall = 24 * dt;
+      for (var ri = 0; ri < rp.count; ri += 2) { var ry = rp.getY(ri) - fall; if (ry < 0) ry += 22; rp.setY(ri, ry); rp.setY(ri + 1, ry - 0.7); }
+      rp.needsUpdate = true; W.rain.material.opacity = 0.55 * G.rain; W.rain.position.set(W.camera.position.x, 0, W.camera.position.z);
     }
-    var beam = G.dark * (lightsWork() ? 1 : 0);
+    var beam = (G.lightsOn && lightsWork() ? 1 : 0) * (0.3 + 0.7 * G.dark);
     W.lamps.forEach(function (l) { l.intensity = 2.4 * beam; });
-    c.P.lightL.material.color.setHex(G.night && !lightsWork() ? 0x55514a : 0xf5ecc8); c.P.lightR.material.color.copy(c.P.lightL.material.color);
+    c.P.lightL.material.color.setHex(G.lightsOn && lightsWork() ? 0xfff8dc : 0x8f8a78); c.P.lightR.material.color.copy(c.P.lightL.material.color);
     drawOthers(dt);
     var yard = placeCamera(1 - Math.exp(-dt * 10));
     W.shell.forEach(function (m, i) { var o = 1 - yard * (i >= 8 ? 0.92 : 0.6); m.opacity = o; m.depthWrite = o > 0.95; });
@@ -1515,6 +1690,7 @@ window.ShadetreeDrive = (function () {
         '<div class="drv-task">' + seen('store') + 'Parts counter in town: left off the first straight, at the PARTS sign</div>' +
         '<div class="drv-task">' + seen('east') + "Dusty's East Yard: straight on where the first bend turns</div>" +
         '<div class="drv-task">' + seen('creek') + "Dusty's Creek Yard: left off the back straight, through the creek and over the rocks</div>" +
+        '<div class="drv-task">' + seen('notch') + 'The Notch: the track round the west side of the creek yard. Built rigs only</div>' +
         '<div class="drv-task"><span class="badge ' + (Object.keys(G.jumped).length === JUMPS.length ? 'done' : 'locked') + '">' + Object.keys(G.jumped).length + ' of ' + JUMPS.length + '</span> Jumps found' + (G.bestAir ? ' &middot; longest ' + Math.round(G.bestAir) + ' m' : '') + '</div>' +
         (G.run ? '<div class="drv-task drv-run"><span class="badge ' + (G.run.until - G.t < 15 ? 'failed' : 'ready') + '">' + mmss(Math.max(0, Math.floor(G.run.until - G.t))).replace(/\.0$/, '') + '</span> ' + esc(cap1(G.run.cargo)) + ' to <strong>' + esc(G.run.toName) + '</strong></div>' : '') +
         '<h3>Records</h3>' +
@@ -1580,6 +1756,14 @@ window.ShadetreeDrive = (function () {
       set(a.squeal.gain, G.over ? 0 : Math.max(G.slide * 0.22, G.braking && speed > 9 && G.surf === 'road' ? 0.1 : 0), 0.03);
       set(a.thump.gain, G.thump * 0.9, 0.01);
       set(a.horn.gain, G.keys.horn && !G.over ? 0.09 : 0, 0.01);
+      var roll = G.over || G.air ? 0 : Math.min(1, speed / 14), spinning = G.spin && !G.over ? 1 : 0;
+      set(a.gravel.gain, (G.surf === 'trail' || G.surf === 'grass' ? 0.1 * roll + 0.16 * spinning : 0) + (G.surf !== 'mud' && G.surf !== 'water' && Math.abs(G.drift) > 0.12 ? 0.12 : 0), 0.06);
+      set(a.slop.gain, G.surf === 'mud' && !G.air ? (0.12 * roll + 0.3 * spinning) * (0.7 + 0.3 * Math.sin(G.t * 17)) : 0, 0.05);
+      set(a.wash.gain, G.surf === 'water' && !G.air ? Math.min(0.4, speed / 14) : 0, 0.08);
+      set(a.rain.gain, G.over ? 0 : (G.rain || 0) * 0.07, 0.5);
+      var winding = !G.over && (G.winch || G.towed) ? 1 : 0;
+      set(a.winch.gain, winding * 0.06, 0.05); set(a.w1.frequency, 148 + (G.sink || 0) * -30 + Math.sin(G.t * 9) * 3, 0.1); set(a.w2.frequency, 297 + (G.sink || 0) * -60, 0.1);
+      while (G.sfx && G.sfx.length) { var sx = G.sfx.shift(); a.hit(sx[0], sx[1]); }
     }
   }
 
@@ -1615,7 +1799,7 @@ window.ShadetreeDrive = (function () {
     // for tests: read the drive, press keys, and run time forward without waiting for frames
     _state: function () { return G; }, _w: function () { return W; }, _keys: function (k) { if (G) G.keys = k; },
     _run: function (seconds, dt, blind) { dt = dt || 1 / 60; for (var t = 0; G && !G.over && t < seconds; t += dt) step(dt); if (G && !blind) { draw(dt); hud(); } },
-    _path: pathAt, _mud: MUD, _winch: function () { winchKey(); }, _rec: function () { return REC; }, _place: function (a) { placeAct(a); }, _dents: function () { applyDents(G.dent); }, _jumps: JUMPS, _remote: remote, _onPremises: onPremises,
+    _path: pathAt, _notch: { NOTCH: NOTCH, NPATH: NPATH, POND: POND, NTOP: NTOP, rock: notchRock, at: notchAt }, _mud: MUD, _winch: function () { winchKey(); }, _rec: function () { return REC; }, _place: function (a) { placeAct(a); }, _dents: function () { applyDents(G.dent); }, _jumps: JUMPS, _remote: remote, _onPremises: onPremises,
     _places: { PLACES: PLACES, YARD: YARD, STORE: STORE, CREEK: CREEK, ROCKS: ROCKS, rockAt: rockAt, spurAt: spurAt },
     _road: { pathAt: pathAt, roadAt: roadAt, ground: ground, surface: surface, L: L, RAD: RAD, STOP: STOP, START: START, GAR: GAR, WAY: WAY, TRAIL: TRAIL, HILL: HILL, LEDGE: LEDGE } };
 })();

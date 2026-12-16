@@ -599,6 +599,38 @@ window.ShadetreeView = (function () {
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), mesh.userData.n);
     S.anims.push({ type: type, mesh: mesh, t0: performance.now(), dur: type === 'deny' ? 520 : 420, base: mesh.quaternion.clone() });
   }
+  // Shop noises, made on the spot: the ratchet, the torque wrench's click, a bolt cracking loose, a job finished.
+  var sfxAc = null, sfxBuf = null;
+  function sfx(kind) {
+    if (!view.sound) return;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!sfxAc) { sfxAc = new AC(); sfxBuf = sfxAc.createBuffer(1, sfxAc.sampleRate, sfxAc.sampleRate); var d = sfxBuf.getChannelData(0); for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+      if (sfxAc.state === 'suspended') sfxAc.resume();
+      var ac = sfxAc, t = ac.currentTime + 0.01;
+      function tick(at, f, q, vol, len, type) {
+        var s = ac.createBufferSource(), b = ac.createBiquadFilter(), g = ac.createGain();
+        s.buffer = sfxBuf; b.type = type || 'bandpass'; b.frequency.value = f; b.Q.value = q; s.connect(b); b.connect(g); g.connect(ac.destination);
+        g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(0.001, at + len); s.start(at, Math.random() * 0.8); s.stop(at + len + 0.02);
+      }
+      function note(at, f, vol, len, type) {
+        var o = ac.createOscillator(), g = ac.createGain(); o.type = type || 'sine'; o.frequency.value = f; o.connect(g); g.connect(ac.destination);
+        g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(0.001, at + len); o.start(at); o.stop(at + len + 0.02);
+      }
+      var n;
+      if (kind === 'ratchet') for (n = 0; n < 6; n++) tick(t + n * 0.055, 3200, 4, 0.16, 0.025);
+      else if (kind === 'loosen') { tick(t, 1400, 1.5, 0.4, 0.07); note(t, 190, 0.2, 0.09, 'triangle'); for (n = 0; n < 5; n++) tick(t + 0.12 + n * 0.05, 3000, 4, 0.14, 0.025); }
+      else if (kind === 'click') { for (n = 0; n < 3; n++) tick(t + n * 0.07, 2800, 4, 0.1, 0.02); tick(t + 0.26, 2100, 7, 0.55, 0.035); note(t + 0.26, 1250, 0.18, 0.05, 'square'); }
+      else if (kind === 'hand') for (n = 0; n < 3; n++) tick(t + n * 0.09, 900, 1, 0.06, 0.05);
+      else if (kind === 'oil') tick(t, 5200, 0.7, 0.14, 0.45, 'highpass');
+      else if (kind === 'heat') tick(t, 700, 0.5, 0.2, 0.9, 'lowpass');
+      else if (kind === 'deny') { note(t, 105, 0.3, 0.12, 'triangle'); tick(t, 400, 1, 0.15, 0.06); }
+      else if (kind === 'snap') { tick(t, 2400, 1, 0.7, 0.05); note(t, 320, 0.35, 0.18, 'sawtooth'); note(t + 0.02, 140, 0.3, 0.25, 'triangle'); }
+      else if (kind === 'off') { note(t, 150, 0.3, 0.22, 'triangle'); tick(t + 0.05, 600, 0.8, 0.2, 0.18); }
+      else if (kind === 'done') { note(t, 660, 0.16, 0.25); note(t + 0.14, 880, 0.16, 0.25); note(t + 0.28, 1320, 0.16, 0.45); }
+    } catch (err) { /* no sound, no harm */ }
+  }
   function toast(text, kind) { view.toast = { text: text, kind: kind, until: performance.now() + (kind === 'bad' ? 4500 : 1700) }; }
 
   // ---------- doing things ----------
@@ -649,6 +681,7 @@ window.ShadetreeView = (function () {
     else if (r.ok && tool.type === 'oil') sayOnce('soak', m.soak);
     else if (r.ok && tool.type === 'heat') sayOnce('heat', m.heat);
     animate(mesh, r.anim || (r.ok ? 'turn' : 'deny'));
+    sfx(r.jobDone ? 'done' : r.kind === 'damage' ? 'snap' : !r.ok ? 'deny' : tool.type === 'torque' ? 'click' : r.anim === 'loosen' ? 'loosen' : tool.type === 'ratchet' || tool.type === 'breaker' ? 'ratchet' : tool.type);
     var text = r.text, kind = r.kind === 'ok' ? 'ok' : 'bad';
     if (r.ok && E.groupComplete(g, r.bolts)) text = g.name + (g.remove ? ': all out.' : ': every one has had its passes.');
     if (r.jobDone) { text = r.jobDone; kind = 'ok'; view.group = null; }
@@ -656,7 +689,7 @@ window.ShadetreeView = (function () {
     // smart parts: the moment the last fastener is out, the part comes off by itself
     if (r.ok && r.anim === 'loosen' && snap.st.smart && bolted(part) && !snap.off[hostId]) {
       var s2 = snapshot(), can = E.canLift(part, D, s2.byId, s2.st, function (id) { var p = partById(id); return !!p && isOn(p, s2); });
-      if (can.ok) { liftOff(part, s2, true); toast('The ' + lower(part.name) + ' is free. Lifted off and set aside.', 'ok'); }
+      if (can.ok) { sfx('off'); liftOff(part, s2, true); toast('The ' + lower(part.name) + ' is free. Lifted off and set aside.', 'ok'); }
       else if (!can.held) toast('The bolts are out, but it is not free. ' + can.reason, 'bad');
     }
     api.refreshTabs();
@@ -1170,7 +1203,7 @@ window.ShadetreeView = (function () {
         return '<option value="' + l[0] + '"' + (snap.level === l[0] ? ' selected' : '') + '>' + esc(l[1]) + '</option>';
       }).join('') + '</select></label>' +
         '<label title="Parts lift off by themselves when their last fastener is out, and refit themselves when you start bolting them down."><input type="checkbox" data-v="smart"' + (snap.st.smart ? ' checked' : '') + '> Smart parts</label>' +
-        (view.scene === 'bench' ? '<label><input type="checkbox" data-v="sound"' + (view.sound ? ' checked' : '') + '> Sound</label>' : '');
+        '<label><input type="checkbox" data-v="sound"' + (view.sound ? ' checked' : '') + '> Sound</label>';
     }
     return html;
   }
