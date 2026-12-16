@@ -416,7 +416,7 @@ window.ShadetreeDrive = (function () {
     geo.rotateX(-Math.PI / 2);
     var pos = geo.attributes.position, col = new Float32Array(pos.count * 3), c = new THREE.Color();
     for (i = 0; i < pos.count; i++) {
-      var x = pos.getX(i) + cx, z = pos.getZ(i) + cz, pd = nearPath(NPATH, x, z).d, steep = -z > 252 && -z < 266 && pd < 5;
+      var x = pos.getX(i) + cx, z = pos.getZ(i) + cz, pd = nearPath(NPATH, x, z).d, steep = -z > 252 && -z < 266 && pd < 5 || pd > 5.5 && Math.max(Math.abs(notchAt(x + 1, z) - notchAt(x - 1, z)), Math.abs(notchAt(x, z + 1) - notchAt(x, z - 1))) > 1.3 && notchAt(x, z) > 0.5;
       pos.setY(i, notchAt(x, z) - notchRock(x, z) + 0.014);
       c.setHex(steep ? 0x8d8a84 : pd < 2.6 ? 0x8a6f4a : 0x5f6c47).multiplyScalar(0.92 + r() * 0.15);
       col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b;
@@ -1244,7 +1244,17 @@ window.ShadetreeDrive = (function () {
       shout('Hill climb ' + ht.toFixed(1) + ' s' + (hb ? (REC.hill ? '. New best, was ' + REC.hill.toFixed(1) + ' s.' : '. First one on the board.') : '. Best is ' + REC.hill.toFixed(1) + ' s.'));
       if (hb) { REC.hill = Math.round(ht * 10) / 10; saveRec(); }
     }
-    if (!G.been.notch && Math.hypot(G.x - NTOP.x, G.z - NTOP.z) < 5) {
+    // The Notch only counts up the trail: through the rocks, through the water, up the pitch, in that order.
+    if (inside(NOTCH, G.x, G.z)) {
+      var np = nearPath(NPATH, G.x, G.z), nt = -G.z;
+      if (np.d < 7 && !G.air) {
+        if (!G.nq && nt > 172 && nt < 200) G.nq = 1;
+        else if (G.nq === 1 && nt > 212 && nt < 228) G.nq = 2;
+        else if (G.nq === 2 && nt > 254 && nt < 264 && np.d < 5) G.nq = 3;
+      }
+    } else G.nq = 0;
+    if (!G.been.notch && G.nq !== 3 && Math.hypot(G.x - NTOP.x, G.z - NTOP.z) < 5) once('notchside', function () { status('Not up the trail, so it does not count. Rocks, water, then the pitch.', 'warn'); });
+    if (!G.been.notch && G.nq === 3 && Math.hypot(G.x - NTOP.x, G.z - NTOP.z) < 5) {
       G.been.notch = true; REC.notch = (REC.notch || 0) + 1; saveRec();
       shout('The top of the Notch.' + (REC.notch === 1 ? ' First time up.' : ''));
       tell('You can see the whole valley from up there. Not many rigs make it. Mind the way down: it is steeper than it looked coming up.');
@@ -1436,7 +1446,16 @@ window.ShadetreeDrive = (function () {
     G.x += Math.sin(go) * G.v * dt; G.z += Math.cos(go) * G.v * dt;
     // the tall end and the sides of a ramp are a wall
     var lead = 1.22 * Math.sign(G.v || 1);
-    if (!G.air && jumpAt(G.x + Math.sin(G.h) * lead, G.z + Math.cos(G.h) * lead) > 0.3 && jumpAt(G.x + Math.sin(G.h) * lead, G.z + Math.cos(G.h) * lead) - G.y > 0.55) {
+    var fxw = G.x + Math.sin(G.h) * lead, fzw = G.z + Math.cos(G.h) * lead;
+    var face = inside(NOTCH, fxw, fzw) && nearPath(NPATH, fxw, fzw).d > 5.5 && notchAt(fxw, fzw) - notchRock(fxw, fzw) - G.y > 0.9;   // the flanks of the Notch are rock faces: there is one way up
+    var flank = inside(NOTCH, fxw, fzw) && nearPath(NPATH, fxw, fzw).d > 5.5 ? notchAt(fxw, fzw) - notchRock(fxw, fzw) - ground(G.x, G.z) + notchRock(G.x, G.z) : 0;
+    if (flank > 0.4) G.v -= G.v * Math.min(1, 7 * dt);
+    if (G.v > 6.7 && inside(NOTCH, fxw, fzw) && -fzw > 251 && -fzw < 256 && G.t - G.lastHit > 0.6) {          // the foot of the pitch is a wall at speed: it is a crawl or nothing
+      crash('front', speed * MPH); G.lastHit = G.t; G.v *= 0.2; G.air = false; G.vy = 0; status('Too fast into the pitch. It is a crawl or nothing.', 'bad');
+    }
+    if (G.air && G.vy > 1.5 && inside(NOTCH, G.x, G.z) && nearPath(NPATH, G.x, G.z).d > 5.5) G.vy = 1.5;   // and nothing launches off the foot of a face   // loose scree under the faces: speed dies in it, so there is no running start
+    if (face || !G.air && jumpAt(fxw, fzw) > 0.3 && jumpAt(fxw, fzw) - G.y > 0.55) {
+      if (face) { G.air = false; G.vy = 0; once('face', function () { status('That is a rock face. The only way up is the trail.', 'warn'); }); }
       G.x = px; G.z = pz;
       if (speed > 0.9 && G.t - G.lastHit > 0.6) crash(G.v > 0 ? 'front' : 'rear', speed * MPH);
       G.lastHit = G.t; G.v *= -0.15;
