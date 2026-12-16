@@ -12,7 +12,7 @@
     return { profile: clone(D.defaultProfile), done: {}, bolts: {}, checks: {}, bom: {}, wear: {},
       phys: { off: {}, wasOff: {}, flags: {}, gasket: {}, fresh: {}, links: {}, tags: {} }, level: 'journeyman', smart: true, repairs: 0, tested: false, clock: 0, spent: 0,
       mishaps: [], mock: { dx: 0, dy: 0, tilt: 0, tacked: false }, drive: { runs: 0, passed: false, last: null, trail: false },
-      damage: {}, symptoms: [], diagnosed: 0, heat: { cycles: 0 },
+      damage: {}, jobs: {}, upgrades: {}, symptoms: [], diagnosed: 0, heat: { cycles: 0 },
       budget: 6000, strictParts: false, cb: false, yard: { seed: Math.floor(Math.random() * 1e9) + 1, seen: {}, haggle: {}, engine: null } };
   }
   // Turn saved or imported data back into a full project, or null if it is not one.

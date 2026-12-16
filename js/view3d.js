@@ -577,6 +577,33 @@ window.ShadetreeView = (function () {
     }
     if (RADIO && RADIO.speak && !view.driving) RADIO.speak('walt', Math.min(4.5, 0.7 + text.length / 24));
   }
+  // What Walt says when the Jeep comes back, going by the state of it.
+  function waltReturn(res) {
+    var n = (res.fresh || []).length, pick = function (a) { return a[Math.floor(Math.random() * a.length)]; };
+    if (res.towed) return pick(['I have towed that Jeep more miles than you have driven it.', 'The tow truck knows the way by itself now.']);
+    if (res.rolls) return pick(['There is grass in the roll bar. And the door. And, somehow, the glovebox.', 'It has two sides and a top. You only want the wheels on the ground.']);
+    if (n >= 3) return pick(['What did you hit? No. What did you NOT hit?', 'I can hear it ticking from here. Bring it in, we will make a list.']);
+    if (n) return pick(['What did you hit?', 'That was straight when it left. It is on the Damage to repair card now. You can fix it yourself for the price of the part.']);
+    if (res.notch) return pick(['You took it up the Notch. I saw the flag from here. Check every bolt underneath before it goes out again.']);
+    if (res.muddy) return pick(['Hose it off before that sets. Mud holds water against steel and steel does not forgive.', 'You are not bringing that in here like that.']);
+    if (res.bestAir >= 12) return pick([res.bestAir + ' metres. I am not paying for the shocks.', 'Springs are for bumps. That was not a bump.']);
+    if (res.runs) return pick(['Dusty rang. He says you can drive. From him that is a marriage proposal.', '$' + res.earned + ' from Dusty. Put it toward parts before he changes his mind.']);
+    if (res.rain) return pick(['Dry the distributor cap if it starts missing. Rain finds every bad connection you made.']);
+    if (res.night) return pick(['Still in one piece, and in the dark too.']);
+    return res.free ? pick(['Back in one piece. Suspicious.', 'No new noises? Listen again tomorrow, cold.', 'Good. Now look underneath anyway.']) : null;
+  }
+  // What he tells you as a repair or an upgrade starts: the thing a manual assumes you already know.
+  var JOBTIP = { tierod: 'Count the turns as the old tie rod end comes out. Put the new one in the same number and the toe will be close enough to drive to an alignment.',
+    wheel: 'Run all five nuts in by hand, snug them in a star with the wheel in the air, then torque it with the tire on the ground.',
+    rad: 'Those are six-millimetre bolts into clips. Inch-pounds. A foot-pound wrench will strip every one before it clicks.',
+    pipe: 'Bring the two clamp nuts up a little at a time, side to side, or the saddle goes on crooked and it leaks.',
+    tank: 'Run a tank nearly empty before you drop it. Fuel is six pounds a gallon and it sloshes.',
+    bumper: 'Chase the threads in the frame before the new screws go in. They rust from the inside.',
+    'up-lift': 'Torque suspension with the weight on the springs. Do it hanging and the bushings are wound up before you drive an inch.',
+    'up-tires': 'Bigger tires make the speedometer read low and the gearing taller. It will feel lazier on the road.',
+    'up-lockers': 'A locked axle does not want to turn on pavement. You will feel it push in tight corners. That is normal.',
+    'up-skid': 'A skid plate saves the pan. It also hides a leak, so look above it now and then.',
+    'up-snorkel': 'A snorkel keeps water out of the intake. It does nothing for the ignition or the axle breathers. Still cross slow.' };
   function sayOnce(key, text) { if (view.seen[key]) return; view.seen[key] = true; say(text); }
   // First time you turn to a fastener group: what he would tell you before you start.
   function introduce(snap, stepId, g) {
@@ -1284,12 +1311,12 @@ window.ShadetreeView = (function () {
       lights: !plan.items.some(function (i) { return ['battery', 'grounds', 'gnd-old', 'paint', 'feeds'].indexOf(i.id) !== -1; }),   // headlights need power and a ground
       free: !!free, world: api.world,
       partFor: function (name) { return E.damagePart(name, plan.cfg, snap.ctx); },
-      onDone: function (res) { after = api.driveDone(res, plan.silent) || after; },
+      onDone: function (res) { after = api.driveDone(res, plan.silent) || after; after.res = res; },
       onReveal: function () { api.revealSymptoms(); },
       onClose: function () {
         view.driving = false; view.diag = null; view.selected = null; el.classList.remove('on');
         if (!host) return;
-        if (after.settled) say((D.drive.lines || {}).settled);
+        if (after.settled) say((D.drive.lines || {}).settled); else if (after.res) say(waltReturn(after.res));
         refresh(); api.refreshTabs();
       } });
   }
@@ -1501,7 +1528,7 @@ window.ShadetreeView = (function () {
     else if (act === 'driveask') view.askWalt = true;
     else if (act === 'jobopen') {
       var jo = api.job('open', id);
-      if (jo) { var jg = E.jobView(D, api.state(), id).groups[0]; view.group = { step: 'x1', group: jg.id }; view.selected = null; focusGroup('x1', jg.id); toast(/^up-/.test(id) ? 'It is offered up. Start each fastener by hand, run it in, torque it.' : 'The job is open. Take the old one off first.', 'ok'); }
+      if (jo) { sayOnce('job-' + id, JOBTIP[id]); var jg = E.jobView(D, api.state(), id).groups[0]; view.group = { step: 'x1', group: jg.id }; view.selected = null; focusGroup('x1', jg.id); toast(/^up-/.test(id) ? 'It is offered up. Start each fastener by hand, run it in, torque it.' : 'The job is open. Take the old one off first.', 'ok'); }
     }
     else if (act === 'jobfit') {
       var jf = api.job('fit', id);
