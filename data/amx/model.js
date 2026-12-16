@@ -4,13 +4,23 @@
    The engine, radiator, starter, exhaust and driveshaft come out and go back in: removedBy the teardown step, installedBy the step that refits them. */
 (function (root) {
   var AUTO = { 'build.transmission': 'tf904' };
-  var C = { frame: '#3b4048', body: '#a8452f', tire: '#1c1c1e', rim: '#c9ccd1', iron: '#5c6672', stock: '#3f6b8f', alu: '#b9bec6', trans: '#8a8f98',
+  var C = { frame: '#3b4048', body: '#17181b', flare: '#24262b', fire: '#d9601c', letter: '#d9d7cf', black: '#0c0d0f', tire: '#1c1c1e', rim: '#c9ccd1', iron: '#5c6672', stock: '#3f6b8f', alu: '#b9bec6', trans: '#8a8f98',
     shaft: '#d0b040', exh: '#8a5a3c', rad: '#2f3138', fuel: '#a03838', elec: '#3d8f6a', steer: '#7a57a8', dark: '#2a2d33', seat: '#2e2a26', bent: '#8a3b2e' };
   function box(p, s, c, rot) { return { t: 'box', p: p, s: s, c: c, rot: rot }; }
   function cyl(p, r, l, axis, c, r2) { return { t: 'cyl', p: p, r: r, l: l, axis: axis, c: c, r2: r2 }; }
   function tube(from, to, r, c) { return { t: 'tube', from: from, to: to, r: r, c: c }; }
   function row(o, d, n, count) { return { o: o, d: d, n: n, count: count }; }
-  function wheel(x, z) { var s = z > 0 ? 1 : -1; return [cyl([x, 12, z], 12, 8, 'z', C.tire), cyl([x, 12, z + s * 4.1], 7, 0.5, 'z', C.rim), cyl([x, 12, z + s * 4.3], 2.2, 0.6, 'z', C.dark)]; }
+  // A wide radial with raised white lettering, on a deep-dish alloy with eight fins.
+  function wheel(x, z) {
+    var s = z > 0 ? 1 : -1, out = [cyl([x, 12, z], 12, 9.6, 'z', C.tire), cyl([x, 12, z + s * 4.8], 10.5, 0.3, 'z', C.letter), cyl([x, 12, z + s * 4.9], 9.7, 0.3, 'z', C.tire),
+      cyl([x, 12, z + s * 5], 7.7, 0.4, 'z', C.rim), cyl([x, 12, z + s * 5.15], 6.4, 0.3, 'z', C.dark), cyl([x, 12, z + s * 5.5], 1.9, 0.5, 'z', C.black)];
+    [0, 45, 90, 135].forEach(function (a) { out.push(box([x, 12, z + s * 5.3], [1.2, 12.8, 0.3], C.rim, [0, 0, a])); });
+    return out;
+  }
+  // The flare over a wheel arch: a flat top and two ends that follow the tire down.
+  function flare(x, s) { return [box([x, 25.4, s * 33.3], [19, 2.2, 3.8], C.flare), box([x + 13, 21.6, s * 33.3], [11, 2.2, 3.8], C.flare, [0, 0, -45]), box([x - 13, 21.6, s * 33.3], [11, 2.2, 3.8], C.flare, [0, 0, 45])]; }
+  // The bird on the hood, from the strips in the platform file.
+  function decal(cx, y) { return ((root.ShadetreeAmx.car || {}).decal || []).map(function (d) { return box([cx + d[0], y + d[6] * 0.03, d[1]], [d[2], 0.2, d[3]], d[5], [0, d[4], 0]); }); }
   function both(f) { return f(-1).concat(f(1)); }
   function fix(job, stage, name, about, shapes, bolts) {
     var when = {}; when['job.' + job] = stage;
@@ -90,25 +100,31 @@
       shapes: [box([26, 27, 0], [1.4, 26, 58], C.body), box([22, 40.5, 0], [9, 1.6, 58], C.body),                              // firewall and cowl
         box([-22, 51, 0], [44, 1.5, 50], C.body), box([-61, 42.6, 0], [1.4, 38, 50], C.body, [0, 0, -63]),                      // roof and hatch
         box([-80, 26, 0], [1.4, 16, 58], C.body), box([-78, 35.6, 0], [6, 1.2, 56], C.dark),                                    // tail panel and spoiler
-        box([-83, 16, 0], [3, 4, 66], C.frame),                                                                                  // rear bumper
+        box([-83, 16, 0], [3, 4, 66], C.black),                                                                                  // rear bumper
         box([19, 34, 0], [4, 7, 54], C.dark), cyl([12, 37, -14], 7, 1, 'x', C.tire), tube([12, 37, -14], [19, 34, -14], 0.8, C.tire),   // dash and wheel
         box([-34, 17, 0], [14, 5, 44], C.seat), box([-42, 27, 0], [4, 16, 44], C.seat, [0, 0, 12])]                              // rear bench
         .concat(both(function (s) {
           return [box([-4, 24, s * 31.5], [58, 22, 1.4], C.body), box([-56, 26, s * 31.5], [46, 22, 1.4], C.body),              // doors and quarters
             box([10, 45.7, s * 27], [1.6, 22.6, 1.6], C.body, [0, 0, 62]), box([-22, 44, s * 28.6], [2.2, 14, 1.4], C.body),    // pillars
             box([-52, 40, s * 30], [28, 6, 1.4], C.body, [0, 0, -27]),
-            box([-6, 17, s * 13], [18, 5, 17], C.seat), box([-15.5, 27, s * 13], [4, 18, 17], C.seat, [0, 0, 10])];             // front seats
+            box([-6, 17, s * 13], [18, 5, 17], C.seat), box([-15.5, 27, s * 13], [4, 18, 17], C.seat, [0, 0, 10]),              // front seats
+            box([-27, 15.6, s * 32.3], [100, 1.1, 0.3], C.fire), box([-27, 17.4, s * 32.3], [100, 0.4, 0.3], C.fire)].concat(flare(-48, s));   // side stripe, rear flare
         })) },
     { id: 'hood', name: 'Hood', system: 'Body', stock: true, body: true, pull: [0, 30, 0], steps: ['c1'],
       about: 'Long, because the six is. It comes off for this job: scribe round the hinges first.',
-      shapes: [box([50, 38, 0], [48, 1.2, 56], C.body)] },
+      shapes: [box([50, 38, 0], [48, 1.2, 56], C.body)].concat(decal(50, 38.7)) },
     { id: 'front', name: 'Front panel, fenders and bumper', system: 'Body', stock: true, body: true, pull: [30, 0, 0],
       about: 'Front sheet metal. The radiator sits just behind the grille.',
-      shapes: [box([75, 29, 0], [1.5, 14, 58], C.body), box([79, 17, 0], [3, 4, 66], C.frame), box([77, 10.5, 0], [1.2, 5, 56], C.dark),
-        box([76, 30, 0], [0.5, 1.2, 30], C.dark), box([76, 27.5, 0], [0.5, 1.2, 30], C.dark), box([76, 25, 0], [0.5, 1.2, 30], C.dark),   // plain bar grille
-        box([76, 30, 21.5], [0.6, 5, 8], '#f5ecc8'), box([76, 30, -21.5], [0.6, 5, 8], '#f5ecc8'),                                        // rectangular lamps
-        box([76.1, 23, 21.5], [0.6, 2, 6], '#d98a2b'), box([76.1, 23, -21.5], [0.6, 2, 6], '#d98a2b')]
-        .concat(both(function (s) { return [box([50, 31, s * 31], [48, 13, 2.4], C.body)]; })) },
+      shapes: [box([75, 29, 0], [1.5, 14, 58], C.body), box([79, 17, 0], [3, 4, 66], C.black),
+        box([75.9, 29.4, 0], [0.5, 8.4, 57], C.black),                                                                                    // blacked-out grille, set back
+        box([76.3, 33.8, 0], [0.5, 0.5, 58], C.rim), box([76.3, 25, 0], [0.5, 0.5, 58], C.rim), box([76.4, 29.4, 0], [0.7, 8.6, 1.4], C.rim),   // bright surround, split down the middle
+        box([76.2, 31.6, 7.6], [0.4, 0.5, 12.4], C.dark), box([76.2, 29.4, 7.6], [0.4, 0.5, 12.4], C.dark), box([76.2, 27.2, 7.6], [0.4, 0.5, 12.4], C.dark),
+        box([76.2, 31.6, -7.6], [0.4, 0.5, 12.4], C.dark), box([76.2, 29.4, -7.6], [0.4, 0.5, 12.4], C.dark), box([76.2, 27.2, -7.6], [0.4, 0.5, 12.4], C.dark),
+        box([76.3, 29.6, 17.4], [0.6, 4.6, 6.2], '#f5ecc8'), box([76.3, 29.6, 24.6], [0.6, 4.6, 6.2], '#f5ecc8'),                         // four rectangular lamps
+        box([76.3, 29.6, -17.4], [0.6, 4.6, 6.2], '#f5ecc8'), box([76.3, 29.6, -24.6], [0.6, 4.6, 6.2], '#f5ecc8'),
+        box([77.6, 10.6, 0], [1.2, 6.4, 60], C.black), box([78.6, 7.8, 0], [2.4, 0.8, 60], C.black),                                      // air dam with a lip
+        box([78.3, 11.4, 22], [0.5, 2, 6], '#d98a2b'), box([78.3, 11.4, -22], [0.5, 2, 6], '#d98a2b')]
+        .concat(both(function (s) { return [box([50, 31, s * 31], [48, 13, 2.4], C.body)].concat(flare(48, s)); })) },
 
     // ---------- parts that come out and go back ----------
     { id: 's-rad', name: 'Radiator and fan', system: 'Cooling', stock: true, removedBy: 'c4', installedBy: 'f1', showWhenReady: true, pull: [0, 34, 0], steps: ['c4', 'f1'],

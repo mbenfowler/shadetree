@@ -2,11 +2,28 @@
    Everything here was drafted from general knowledge and is UNVERIFIED until checked against the owner's service manual. */
 (function (root) {
   var AUTO = { 'build.transmission': 'tf904' }, MANUAL = { 'build.transmission': 'sr4' };
+  // The hood graphic: a bird rising out of flame, wings swept back to the hood corners. Our own drawing, built from flat strips.
+  // Each strip: [forward, sideways, width, length, turn in degrees, colour, layer], in inches from the middle of the hood.
+  function firebird() {
+    var FIRE = '#d9601c', EMBER = '#a83710', GOLD = '#dc8614', out = [], rad = Math.PI / 180;
+    [-1, 1].forEach(function (s) {
+      // four long feathers a side, one behind the next and nearly parallel, so the wing reads as layers and not as a fan
+      [[27, 40, GOLD, 3], [22, 45, FIRE, 3], [17, 50, FIRE, 3], [12, 55, EMBER, 2.8]].forEach(function (f, k) {
+        var len = f[0], sweep = f[1], x0 = 7 - k * 4.8, z0 = s * 1.4;
+        out.push([x0 - Math.sin(sweep * rad) * len / 2, z0 + s * Math.cos(sweep * rad) * len / 2, f[3], len, -s * sweep, f[2], k]);
+      });
+      out.push([-17, s * 3, 1.6, 9, s * 72, EMBER, 1]);                                                // tail flames, either side of the long one
+    });
+    out.push([-16, 0, 1.8, 14, 90, GOLD, 3], [-1, 0, 4.6, 18, 90, FIRE, 6], [10.5, 0, 3, 7, 90, GOLD, 7], [14.6, 0, 2.1, 2.1, 45, GOLD, 8]);   // tail, body, head, beak
+    return out;
+  }
   var data = {
-    car: { id: 'amx', name: '1980 Spirit AMX', short: 'AMX', noun: 'car', lowRange: false,
+    car: { id: 'amx', name: '1980 Spirit AMX', short: 'AMX', noun: 'car', lowRange: false, decal: firebird(),
       power: { hp: 110, grip: 3.4, mass: 1270, cyl: 6 },   // GAME FEEL, not a specification
       title: '1980 Spirit AMX, 258 six: out, resealed, back in',
       twoPlaces: 'Everything between the engine and the car is undone here. Once the six is out it goes on the stand, where it comes apart and goes back together on new gaskets.' },
+    // a customer's car wears its own colours: which of this model's colours are paint (the hood bird goes with it), wheels and engine block
+    tints: { paint: ['#17181b', '#24262b', '#d9601c', '#a83710', '#dc8614'], rim: ['#c9ccd1'], block: ['#3f6b8f'] },
     transmissions: {
       sr4: { name: 'Four-speed manual', type: 'manual', gears: [4.07, 2.39, 1.49, 1.00] },
       tf904: { name: 'Three-speed automatic', type: 'auto', gears: [2.45, 1.45, 1.00] }

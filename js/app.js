@@ -741,7 +741,8 @@
       var c = home.cust, list = D.drive.customers || [], q = c ? [] : custArrive(), tier = custTier();
       var j = c && c.bench ? custJoint(c) : null;
       var tint = null;
-      if (c) { tint = {}; if (c.paint) tint[0x7d8a5c] = parseInt(c.paint.slice(1), 16); if (c.rim) tint[0x9aa0a8] = parseInt(c.rim.slice(1), 16); if (c.block) tint[0xc8642a] = parseInt(c.block.slice(1), 16); }
+      var TI = D.tints || { paint: ['#7d8a5c'], rim: ['#9aa0a8'], block: ['#c8642a'] };   // which of this car's colours a customer's paint, wheels and block replace
+      if (c) { tint = {}; ['paint', 'rim', 'block'].forEach(function (k) { if (c[k]) TI[k].forEach(function (h) { tint[parseInt(h.slice(1), 16)] = parseInt(c[k].slice(1), 16); }); }); }
       return { active: c ? { who: c.who, says: c.says, bill: custBill(c), share: custShare(c, false), bench: c.bench || null, part: (c.car.symptoms[0] || {}).part, tint: tint,
           how: c.bench ? CUST_HOW[c.fault] || CUST_REDO : '', cause: (c.car.symptoms[0] || {}).cause,
           joint: j ? { name: j.g.name, qty: j.g.qty, left: j.bolts.filter(function (b) { return !b.log.length; }).length } : null } : null,

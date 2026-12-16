@@ -544,26 +544,41 @@ window.ShadetreeDrive = (function () {
 
   // The second car: a low two-door liftback. Same named pieces as the Jeep, so dents, mud and broken lamps land on it the same way.
   function buildLiftback(sc) {
-    var car = new THREE.Group(), body = new THREE.Group(), paint = mat(0xa8452f), dark = mat(0x1d1f22), i, P = {};
+    var car = new THREE.Group(), body = new THREE.Group(), paint = mat(0x17181b), dark = mat(0x0c0d0f), flare = mat(0x24262b), i, P = {};
     car.rotation.order = 'YXZ';
     car.add(body);
     box(body, 1.56, 0.16, 4.0, 0, 0.36, 0, dark);
     box(body, 1.72, 0.4, 2.5, 0, 0.64, -0.85, paint);                         // doors and rear quarters
     box(body, 1.66, 0.38, 1.6, 0, 0.63, 1.2, paint);                          // nose
     box(body, 0.9, 0.26, 1.1, 0, 0.66, 1.2, 0x3f6b8f);                        // the six, long and narrow
-    P.fenderL = box(body, 0.1, 0.07, 1.0, 0.85, 0.8, 1.22, paint); P.fenderR = box(body, 0.1, 0.07, 1.0, -0.85, 0.8, 1.22, paint);
-    P.grille = new THREE.Group(); P.grille.position.set(0, 0.64, 2.02); body.add(P.grille);
-    box(P.grille, 1.6, 0.3, 0.06, 0, 0, 0, dark);
-    for (i = 0; i < 3; i++) box(P.grille, 0.7, 0.03, 0.03, 0, -0.08 + i * 0.08, 0.04, 0x8b8f92);
-    P.lightL = box(P.grille, 0.24, 0.14, 0.05, 0.6, 0.02, 0.04, new THREE.MeshBasicMaterial({ color: 0xf5ecc8 }));
-    P.lightR = box(P.grille, 0.24, 0.14, 0.05, -0.6, 0.02, 0.04, new THREE.MeshBasicMaterial({ color: 0xf5ecc8 }));
+    // wheel-arch flares: a flat top and two ends that follow the tire down. The front pair bend with the fenders.
+    function arch(x, z) {
+      var m = box(body, 0.13, 0.06, 0.5, x, 0.665, z, flare);
+      box(m, 0.13, 0.06, 0.3, 0, -0.09, 0.35, flare).rotation.x = 0.8; box(m, 0.13, 0.06, 0.3, 0, -0.09, -0.35, flare).rotation.x = -0.8;
+      return m;
+    }
+    P.fenderL = arch(0.86, 1.22); P.fenderR = arch(-0.86, 1.22); arch(0.86, -1.22); arch(-0.86, -1.22);
+    P.grille = new THREE.Group(); P.grille.position.set(0, 0.66, 2.02); body.add(P.grille);
+    box(P.grille, 1.6, 0.24, 0.05, 0, 0, 0, dark);                            // blacked out, split down the middle, bright bar above and below
+    box(P.grille, 1.62, 0.015, 0.02, 0, 0.125, 0.035, 0xc9ccd1); box(P.grille, 1.62, 0.015, 0.02, 0, -0.125, 0.035, 0xc9ccd1); box(P.grille, 0.035, 0.24, 0.03, 0, 0, 0.035, 0xc9ccd1);
+    for (i = 0; i < 3; i++) { box(P.grille, 0.34, 0.014, 0.02, 0.2, -0.06 + i * 0.06, 0.03, 0x2a2d33); box(P.grille, 0.34, 0.014, 0.02, -0.2, -0.06 + i * 0.06, 0.03, 0x2a2d33); }
+    P.lightL = box(P.grille, 0.36, 0.12, 0.04, 0.58, 0, 0.035, new THREE.MeshBasicMaterial({ color: 0xf5ecc8 }));
+    P.lightR = box(P.grille, 0.36, 0.12, 0.04, -0.58, 0, 0.035, new THREE.MeshBasicMaterial({ color: 0xf5ecc8 }));
+    box(P.lightL, 0.02, 0.13, 0.045, 0, 0, 0, dark); box(P.lightR, 0.02, 0.13, 0.045, 0, 0, 0, dark);   // two rectangular lamps a side
+    box(body, 1.56, 0.17, 0.04, 0, 0.3, 2.0, dark); box(body, 1.56, 0.025, 0.09, 0, 0.215, 2.03, dark);  // air dam with a lip
+    box(body, 0.012, 0.03, 2.5, 0.866, 0.5, -0.75, 0xd9601c); box(body, 0.012, 0.03, 2.5, -0.866, 0.5, -0.75, 0xd9601c);   // side stripes
+    box(body, 0.012, 0.012, 2.5, 0.866, 0.54, -0.75, 0xd9601c); box(body, 0.012, 0.012, 2.5, -0.866, 0.54, -0.75, 0xd9601c);
     P.bumperF = box(body, 1.76, 0.13, 0.14, 0, 0.44, 2.1, dark); P.bumperR = box(body, 1.76, 0.13, 0.14, 0, 0.44, -2.14, dark);
     P.brake = [box(body, 0.3, 0.1, 0.03, 0.6, 0.72, -2.11, new THREE.MeshBasicMaterial({ color: 0x5a0d0a })), box(body, 0.3, 0.1, 0.03, -0.6, 0.72, -2.11, new THREE.MeshBasicMaterial({ color: 0x5a0d0a }))];
-    var dent = mat(0x5a2418);
+    var dent = mat(0x3a3d44);
     P.dentL = box(body, 0.05, 0.26, 1.1, 0.86, 0.64, -0.5, dent); P.dentR = box(body, 0.05, 0.26, 1.1, -0.86, 0.64, -0.5, dent);
     P.cornerL = box(body, 0.3, 0.28, 0.3, 0.74, 0.64, -1.98, dent); P.cornerR = box(body, 0.3, 0.28, 0.3, -0.74, 0.64, -1.98, dent);
     var hood = new THREE.Group(); hood.position.set(0, 0.84, 0.5); body.add(hood);
     box(hood, 1.62, 0.05, 1.5, 0, 0.02, 0.75, paint);
+    (CARS && CARS.data.amx && CARS.data.amx.car.decal || []).forEach(function (d) {   // the bird on the hood: the same strips as the bay model, inches to metres
+      var k = 0.0254, m = box(hood, d[3] * k, 0.006, d[2] * k, d[1] * k, 0.047 + d[6] * 0.0012, 0.75 + d[0] * k, parseInt(d[5].slice(1), 16));
+      m.rotation.y = -d[4] * Math.PI / 180;
+    });
     var frame = new THREE.Group(); frame.position.set(0, 0.84, 0.48); frame.rotation.x = -0.75; body.add(frame);   // a raked windshield
     box(frame, 1.5, 0.05, 0.05, 0, 0.62, 0, dark); box(frame, 0.05, 0.62, 0.05, 0.74, 0.31, 0, dark); box(frame, 0.05, 0.62, 0.05, -0.74, 0.31, 0, dark);
     box(frame, 1.44, 0.58, 0.02, 0, 0.31, 0, mat(0x9fc4d6, { transparent: true, opacity: 0.22 }));
@@ -594,14 +609,17 @@ window.ShadetreeDrive = (function () {
     [[0.76, 1.22, true], [-0.76, 1.22, true], [0.76, -1.22, false], [-0.76, -1.22, false]].forEach(function (p) {
       var pivot = new THREE.Group(), spin = new THREE.Group();
       pivot.position.set(p[0], 0.31, p[1]); pivot.add(spin); car.add(pivot);
-      cyl(spin, 0.31, 0.22, 0, 0, 0, dark, null, 18).rotation.z = Math.PI / 2;
-      cyl(spin, 0.19, 0.24, 0, 0, 0, 0xc9ccd1, null, 8).rotation.z = Math.PI / 2;
+      cyl(spin, 0.31, 0.25, 0, 0, 0, mat(0x1c1c1e), null, 20).rotation.z = Math.PI / 2;        // a wide radial, white lettering on the sidewall
+      cyl(spin, 0.272, 0.256, 0, 0, 0, 0xd9d7cf, null, 20).rotation.z = Math.PI / 2; cyl(spin, 0.25, 0.262, 0, 0, 0, 0x1c1c1e, null, 20).rotation.z = Math.PI / 2;
+      cyl(spin, 0.2, 0.268, 0, 0, 0, 0xc9ccd1, null, 16).rotation.z = Math.PI / 2; cyl(spin, 0.165, 0.274, 0, 0, 0, 0x2a2d33, null, 16).rotation.z = Math.PI / 2;
+      for (var a = 0; a < 4; a++) box(spin, 0.28, 0.33, 0.03, 0, 0, 0, 0xc9ccd1).rotation.x = a * Math.PI / 4;   // eight fins
+      cyl(spin, 0.05, 0.29, 0, 0, 0, dark, null, 10).rotation.z = Math.PI / 2;
       wheels.push({ pivot: pivot, spin: spin, front: p[2], left: p[0] > 0 });
     });
     sc.add(car);
     var shaft = cyl(sc, 0.05, 1.1, 0, 0.06, 0, 0x8b8f92); shaft.rotation.z = Math.PI / 2; shaft.visible = false;
-    return { group: car, body: body, hood: hood, wheels: wheels, shaft: shaft, P: P, kind: 'amx', hex: 0xa8452f,
-      B: { grilleZ: 2.02, bumpF: 2.1, bumpR: 2.14, bumpY: 0.44, fenderY: 0.8, spareY: 0.9, r: 0.31, eye: [0.37, 1.1, -0.3], look: [0.2, 0.95, 20], nose: 2.2 } };
+    return { group: car, body: body, hood: hood, wheels: wheels, shaft: shaft, P: P, kind: 'amx', hex: 0x17181b,
+      B: { grilleZ: 2.02, bumpF: 2.1, bumpR: 2.14, bumpY: 0.44, fenderY: 0.665, spareY: 0.9, r: 0.31, eye: [0.37, 1.1, -0.3], look: [0.2, 0.95, 20], nose: 2.2 } };
   }
   function buildCar(sc, kind) {
     if ((kind || CARID) === 'amx') return buildLiftback(sc);
