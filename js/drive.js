@@ -199,8 +199,16 @@ window.ShadetreeDrive = (function () {
     var k = x > LEDGE.x1 - 1 ? LEDGE.x1 - x : x < LEDGE.x0 + 5 ? (x - LEDGE.x0) / 5 : 1;
     return LEDGE.h * clamp(k, 0, 1) * clamp(Math.min(z - LEDGE.z0, LEDGE.z1 - z), 0, 1);
   }
+  // The big hills round the edge of the map. They are real ground: you can drive up them.
+  var BGH = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(function (i) { var a = i / 10 * Math.PI * 2 + 0.3; return { x: 50 + Math.cos(a) * 480, z: -90 + Math.sin(a) * 400, R: 95 + 8 * ((i * 7) % 5), H: 12 + 4.5 * ((i * 3) % 5) }; });   // R: how far out the foot is; H: how tall
+  function bigHill(x, z) {
+    var best = 0;
+    for (var i = 0; i < BGH.length; i++) { var b = BGH[i], dx = x - b.x, dz = z - b.z, d2 = dx * dx + dz * dz; if (d2 < b.R * b.R) { var c = Math.cos(Math.PI * Math.sqrt(d2) / (2 * b.R)); best = Math.max(best, b.H * c * c); } }   // a gentle foot, a steep middle, a round top
+    return best;
+  }
   function ground(x, z) {
     if (inside(NOTCH, x, z)) return notchAt(x, z);
+    if (Math.abs(x - 50) > 330 || Math.abs(z + 90) > 250) return bigHill(x, z);
     if (!inside(PATCH, x, z)) return jumpAt(x, z) + rockAt(x, z) - (inside(CREEK, x, z) ? 0.38 * Math.sin(Math.PI * (z - CREEK.z0) / (CREEK.z1 - CREEK.z0)) : 0);
     var dx = x - HILL.x, dz = z - HILL.z;
     return HILL.h * Math.exp(-(dx * dx + dz * dz) / (2 * HILL.s * HILL.s)) + ledgeAt(x, z);
@@ -394,10 +402,13 @@ window.ShadetreeDrive = (function () {
       cyl(sc, 0.13, 8, i, 4, RAD + HALF + 3, 0x4b3a2b); world.rounds.push({ x: i, z: RAD + HALF + 3, r: 0.16 }); box(sc, 0.1, 0.1, 2, i, 7.6, RAD + HALF + 3, 0x4b3a2b);
     }
     box(sc, 264, 0.02, 0.025, 0, 7.5, RAD + HALF + 2.1, 0x1c1c1c); box(sc, 264, 0.02, 0.025, 0, 7.5, RAD + HALF + 3.9, 0x1c1c1c);
-    for (i = 0; i < 9; i++) {                                                           // low hills to stop the world ending
-      var a = i / 9 * Math.PI * 2, hill = new THREE.Mesh(new THREE.SphereGeometry(90 + r() * 60, 12, 8), mat(0x566546));
-      hill.position.set(Math.cos(a) * 430, -45, Math.sin(a) * 330); hill.scale.y = 0.5; sc.add(hill);
-    }
+    BGH.forEach(function (b) {                                                          // the hills round the edge: the same shape the wheels feel
+      var hg = new THREE.PlaneGeometry(2 * b.R, 2 * b.R, 44, 44), hp, hi;
+      hg.rotateX(-Math.PI / 2); hp = hg.attributes.position;
+      for (hi = 0; hi < hp.count; hi++) hp.setY(hi, bigHill(hp.getX(hi) + b.x, hp.getZ(hi) + b.z) + 0.02);
+      hg.computeVertexNormals();
+      var hill = new THREE.Mesh(hg, mat(0x566546)); hill.position.set(b.x, 0, b.z); sc.add(hill);
+    });
   }
 
   function buildNotch(sc, world) {
@@ -828,7 +839,7 @@ window.ShadetreeDrive = (function () {
     W.pools.forEach(function (p) { p.visible = false; });
     W.puffs.forEach(function (p) { p.life = 0; p.mesh.visible = false; });
     W.car.shaft.visible = false; W.car.hood.rotation.x = 0; W.car.kink = 0;
-    G.w = 0; G.drift = 0; G.sink = 0; G.muddy = 0; G.airPV = 0; G.bogT = 0;
+    G.w = 0; G.drift = 0; G.driftV = 0; G.loose = 0; G.sink = 0; G.muddy = 0; G.airPV = 0; G.bogT = 0;
     G.sfx = [];
     G.time = 0; G.lightsOn = false; G.rainOn = false; G.rain = 0; G.wet = 0; G.wxNext = 260 + Math.random() * 240; G.rolled = 0; G.rollA = 0; G.tipT = 0; G.righting = 0; G.hung = false;
     var Ub = o.upgrades || {}, car0 = W.car;
@@ -1125,7 +1136,7 @@ window.ShadetreeDrive = (function () {
       G.rolled = T > 0 ? 1 : -1; G.rollT = 0; G.rolls = (G.rolls || 0) + 1; G.tipT = 0; G.winch = null;
       var mphNow = speed * MPH;
       crash(T > 0 ? 'sideR' : 'sideL', 6 + mphNow * 0.5);
-      G.v *= 0.3; G.drift = 0;
+      G.v *= 0.3; G.drift = 0; G.driftV = 0;
       status('It went over. Winch it back onto its wheels (E), or call for a push (B).', 'bad');
       once('rolled', function () { tell('Everybody does it once. Hook the winch to something and pull it back over.'); });
     }
@@ -1410,8 +1421,14 @@ window.ShadetreeDrive = (function () {
     G.w += (yaw - G.w) * Math.min(1, dt * 8);                                          // it takes a moment to answer the wheel
     // The back end: it steps out when the rear tires are unloaded or overpowered in a corner, and comes back when you ease off the cause.
     var loose = (hand && speed > 4 ? 1.2 : 0) + (dirt ? 0.15 + (thr < 0.1 || brake ? 0.35 : 0) + (G.spin ? 0.45 : 0) : (G.spin ? 0.5 : 0) + (brake > 0.6 && speed > 9 ? 0.25 : 0));
-    var want2 = speed > 3 && G.v > 0 ? Math.sign(ask) * clamp(clamp(over - 1, 0, 1.5) * loose * 0.5, 0, 0.5) : 0, was = G.drift;
-    G.drift += clamp(want2 - G.drift, -2.2 * dt, 3.5 * dt * (Math.abs(want2) > Math.abs(G.drift) ? 1 : 0.63));
+    // The causes switch on and off; the car does not. Ease the cause in, then let the tail swing out and settle like a weight on a spring.
+    G.loose += (loose - G.loose) * Math.min(1, dt * 5);
+    G.overS = (G.overS || 0) + (clamp(over - 1, 0, 1.5) - (G.overS || 0)) * Math.min(1, dt * 6);
+    var want2 = speed > 3 && G.v > 0 ? Math.sign(ask) * clamp(G.overS * G.loose * 0.5, 0, 0.5) : 0, was = G.drift;
+    if (want2 * G.drift < 0 && Math.abs(G.drift) > 0.04) want2 = 0;                    // steering the other way catches the slide first; it does not snap across
+    var kk = Math.abs(want2) > Math.abs(G.drift) ? 16 : 9;                             // out quicker than back
+    G.driftV += ((want2 - G.drift) * kk - G.driftV * 2 * Math.sqrt(kk)) * dt;
+    G.drift = clamp(G.drift + G.driftV * dt, -0.5, 0.5);
     if (Math.abs(G.drift) > 0.12) G.slide = Math.max(G.slide, Math.min(1, Math.abs(G.drift) * 3));
     if (G.air) { G.w = 0; G.slide = 0; G.drift = was; }
     G.h += G.w * dt + (G.drift - was); G.lat = G.w * G.v;
