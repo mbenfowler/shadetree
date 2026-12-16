@@ -698,7 +698,7 @@ window.ShadetreeView = (function () {
     if (!working()) { toast('Switch to Right now to turn wrenches.', 'bad'); return refresh(); }
     var cuB = api.cust().active;
     if (cuB && cuB.bench && !cuB.share.found) { toast('Find the cause first. Then put a wrench on it.', 'bad'); sfx('deny'); return refresh(); }
-    if (cuB && (cuB.bench ? b.step + '/' + b.group !== cuB.bench : b.step !== 'x1')) { toast('Leave that alone. The customer is paying for one thing.', 'bad'); sfx('deny'); return refresh(); }
+    if (cuB && (cuB.bench ? hostId !== cuB.part : b.step !== 'x1')) { toast('Leave that alone. The customer is paying for one thing.', 'bad'); sfx('deny'); return refresh(); }
     introduce(snap, b.step, g);
     var above = (part.under || []).map(partById).filter(function (p) { return p && isOn(p, snap); })[0];
     if (above) { toast('The ' + lower(above.name) + ' is in the way.', 'bad'); return refresh(); }
@@ -846,12 +846,15 @@ window.ShadetreeView = (function () {
       m.material.emissive.setHex(view.hoverLink === l ? 0x444444 : on && snap.st.phys.tags[l.id] ? 0x554400 : 0x000000);
       m.scale.setScalar(on ? 1 : 0.7);
     });
+    var tint = (api.cust().active || {}).tint || null;                 // a customer's truck or engine wears its own colours
     D.modelParts.forEach(function (part) {
       var g = S.groups[part.id];
       g.visible = present(part, snap) && !view.hidden[part.id];
       var ghost = !!part.body && view.seeThrough;
       g.children.forEach(function (m) {
         if (m.userData.bolt || m.userData.link || m.isSprite) return;
+        if (m.userData.c0 === undefined) m.userData.c0 = m.material.color.getHex();
+        m.material.color.setHex(tint && tint[m.userData.c0] !== undefined && !/^r-/.test(part.id) ? tint[m.userData.c0] : m.userData.c0);
         m.material.transparent = ghost;
         m.material.opacity = ghost ? (mockBad[part.id] ? 0.4 : 0.13) : 1;
         m.material.depthWrite = !ghost;
@@ -1178,12 +1181,12 @@ window.ShadetreeView = (function () {
       '<div class="actions"><button type="button" data-v="deselect">Back to the job card</button></div></div>';
   }
   function custHtml() {
-    var c = api.cust(), a = c.active, o = c.offer;
+    var c = api.cust(), a = c.active;
     if (!working()) return '';
     if (a && view.scene !== (a.bench ? 'bench' : 'vehicle')) return '<div class="card v3d-cust"><p>' + esc(a.who) + '&rsquo;s ' + (a.bench ? 'engine is on the bench' : 'truck is in the bay') + '.</p><div class="actions"><button type="button" class="primary" data-v="scene" data-id="' + (a.bench ? 'bench' : 'vehicle') + '">Go to it</button></div></div>';
     if (!a && view.scene !== 'vehicle') return '';
     if (a) {
-      var sh = a.share, fixRow = !a.bench || !sh.found ? '' : '<div class="v3d-row">' + badge(a.joint.left ? 'ready' : 'done', (a.joint.qty - a.joint.left) + ' / ' + a.joint.qty) + '<span class="g">' + esc(a.joint.name) + ': every one to its figure, in order</span><button type="button" class="primary" data-v="group" data-id="' + esc(a.bench) + '">Go</button></div>' +
+      var sh = a.share, fixRow = !a.bench || !sh.found ? '' : '<div class="v3d-row">' + badge(a.joint.left ? 'ready' : 'done', (a.joint.qty - a.joint.left) + ' / ' + a.joint.qty) + '<span class="g"><b>' + esc(a.cause) + '.</b><br>' + esc(a.how) + '</span><button type="button" class="primary" data-v="group" data-id="' + esc(a.bench) + '">Go</button></div>' +
         '<div class="actions"><button type="button" data-v="custwalt">Have Walt do it (no repair share)</button></div>';
       return '<div class="card v3d-cust"><h2 class="v3d-name">' + esc(a.who) + '&rsquo;s ' + (a.bench ? 'engine is on the bench' : 'truck is in the bay') + '</h2><p>&ldquo;' + esc(a.says) + '&rdquo;</p>' +
         '<p class="sub">' + (a.bench ? 'A 5.3 on the stand, like yours.' : 'Same chassis as yours.') + ' The bill is $' + a.bill + '. Your cut so far:</p>' +
@@ -1192,11 +1195,13 @@ window.ShadetreeView = (function () {
         '<div class="v3d-row">' + badge('ready', 'up to 50%') + '<span class="g">Doing the repair yourself, by the book. Nothing if Walt does it.</span></div>' +
         fixRow + '<div class="actions"><button type="button" data-v="custback">Give it back to Walt (no pay)</button></div></div>';
     }
-    if (!o) return '';
-    return '<div class="card v3d-cust"><h2 class="v3d-name">Customer work</h2><p><b>' + esc((D.mentor || {}).name || 'Walt') + ':</b> ' + esc(o.who) + (o.bench ? ' left an engine on the stand. A 5.3, same as the one you are building.</p>' : ' left a truck. Same chassis as yours, which is the only reason I am letting you near it.</p>') +
-      '<p>&ldquo;' + esc(o.says) + '&rdquo;</p><p class="sub">The bill will be $' + o.bill + '. You get 10% for taking it on, up to 40% more for finding the cause yourself (10 less for every wrong guess, nothing if you ask), and 50% more for doing the repair yourself.' +
-      (c.done ? ' Jobs done: ' + c.done + ', $' + c.earned + ' earned.' : '') + '</p>' +
-      '<div class="actions"><button type="button" class="primary" data-v="custtake">Take the job</button></div></div>';
+    var head = '<div class="card v3d-cust"><h2 class="v3d-name">Customer work</h2><p class="sub">' + ['', 'Walt hands you the simple ones for now.', 'Walt gives you most of what comes in.', 'Walt gives you anything that comes through the door.'][c.tier] +
+      (c.next > 0 ? ' ' + c.next + ' more ' + (c.next === 1 ? 'job' : 'jobs') + ' and he trusts you with harder ones.' : '') + (c.done ? ' Jobs done: ' + c.done + ', $' + c.earned + ' earned.' : '') + '</p>';
+    if (!c.offers.length) return head + '<p>Nobody is waiting. Somebody will be in once you have been out for a drive, or put twenty minutes into your own Jeep.</p></div>';
+    return head + c.offers.map(function (o, i) {
+      return '<div class="v3d-offer"><p><b>' + esc(o.who) + '</b> left ' + (o.bench ? 'an engine on the stand.' : 'a truck.') + ' The bill will be $' + o.bill + '.</p><p>&ldquo;' + esc(o.says) + '&rdquo;</p>' +
+        '<div class="actions"><button type="button" class="primary" data-v="custtake" data-id="' + i + '">Take the job</button></div></div>';
+    }).join('') + '<p class="sub">You get 10% for taking it on, up to 40% more for finding the cause yourself (10 less for every wrong guess, nothing if you ask), and 50% more for doing the repair yourself.</p></div>';
   }
   // Upgrades bought at the parts counter: waiting to be fitted, being fitted, or on.
   function upgradesHtml(snap) {
@@ -1575,7 +1580,7 @@ window.ShadetreeView = (function () {
     else if (act === 'causes') view.showCauses = true;
     else if (act === 'drive' && api.cust().active) { toast('That one is not yours to take round the loop.', 'bad'); }
     else if (act === 'custwalt') { var cw = api.custDo('walt'); if (cw) { toast(custPaid(cw), 'ok'); view.selected = null; view.group = null; view.diag = null; if (view.scene !== 'vehicle') setScene('vehicle'); } api.refreshTabs(); }
-    else if (act === 'custtake') { if (api.custDo('take')) { view.selected = null; view.group = null; view.diag = null; view.report = null; view.mode = 'now'; var wantScene = api.cust().active.bench ? 'bench' : 'vehicle'; if (view.scene !== wantScene) setScene(wantScene); say('Listen to what they told you before you touch anything. The complaint is the best tool you have. Then pick the part you would look at first.'); } api.refreshTabs(); }
+    else if (act === 'custtake') { if (api.custDo('take', id)) { view.selected = null; view.group = null; view.diag = null; view.report = null; view.mode = 'now'; var wantScene = api.cust().active.bench ? 'bench' : 'vehicle'; if (view.scene !== wantScene) setScene(wantScene); say('Listen to what they told you before you touch anything. The complaint is the best tool you have. Then pick the part you would look at first.'); } api.refreshTabs(); }
     else if (act === 'custback') { api.custDo('back'); view.selected = null; view.group = null; view.diag = null; say('I will finish it. No shame in it, and no money either.'); api.refreshTabs(); }
     else if (act === 'drive') { view.predrive = E.driveCheck(snap.ctx, D, snap.st); view.askWalt = false; view.report = null; view.selected = null; view.group = null; }
     else if (act === 'driveask') view.askWalt = true;

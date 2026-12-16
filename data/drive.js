@@ -335,23 +335,24 @@
       tank: { name: 'fuel tank', part: 190, groups: ['tankskid', 'tankstrap'] }, bumper: { name: 'front bumper', part: 40, groups: ['bumper'] }
     },
     // Customer work: somebody leaves a truck with a complaint. dmg: what is really wrong (a damage id above).
-    // truck: dmg names what is really wrong (a damage id below). bench: an engine on the stand, with one joint (step/group) run in and never torqued.
+    // truck: dmg names what is really wrong (a damage id below). bench: an engine on the stand with one joint (step/group) done wrong; faults: the ways it can be wrong.
+    // tier: 1 simple, 2 most things, 3 the hard ones (Walt hands those over as jobs get done). paint, rim, block: so it does not look like yours.
     customers: [
-      { who: 'The mail carrier', dmg: 'tierodL', says: 'It pulls to the left and the steering wheel sits crooked when I am going straight. Started after I clipped a kerb.' },
-      { who: 'A plumber', bench: 'b10/exh-l', bill: 120, says: 'Ticks like a sewing machine when it is cold, loudest on the driver side, and goes quiet once it is hot. I had the manifolds off for a broken stud.' },
-      { who: 'A college kid', dmg: 'wheelF', says: 'Above thirty the steering wheel shakes so hard my hands go numb. The seat is calm. Below thirty it is fine.' },
-      { who: 'A rancher', dmg: 'tailpipe', says: 'No power at all since I backed into a stump. Runs hot, sounds like it is holding its breath.' },
-      { who: 'A hot-rodder', bench: 'b5/intake', bill: 180, says: 'The idle hunts up and down and there is a hiss from the top of the engine. It ran fine before I swapped the intake.' },
-      { who: 'A surveyor', dmg: 'ujoint', says: 'It clunks when I drop it into Drive, and there is a buzz in the floor when I accelerate that eases off when I lift.' },
-      { who: 'The vet', dmg: 'radiator', says: 'The needle is in the red inside two miles, and there is a green puddle under the front every morning.' },
-      { who: 'A farmer', bench: 'b1/drain', bill: 60, says: 'One drip, same spot on the floor every night, dead centre under the engine. I changed the oil last week.' },
-      { who: 'A fishing guide', dmg: 'tank', says: 'The garage stinks of gas and the gauge drops overnight with the key in my pocket.' },
-      { who: 'A roofer', bench: 'b8/pump', bill: 140, says: 'It loses coolant, and there is an orange crust running down the front of the block. New water pump went on last month.' },
-      { who: 'A school bus driver', dmg: 'axleR', says: 'A shake I feel in the seat, not the steering wheel. It comes and goes with road speed whether I am on the gas or coasting, and one rear tire is wearing in patches.' },
-      { who: 'A kid with his first truck', bench: 'b9/plugs', bill: 90, says: 'I changed my own spark plugs. Now it chuffs and misses, and it never did before.' },
-      { who: "Dusty's cousin", dmg: 'tierodR', says: 'Wants to go right all the time. I hold the wheel a quarter turn left to keep it on the road.' },
-      { who: 'A welder', bench: 'b10/exh-r', bill: 120, says: 'A sharp tick from the passenger side for the first few minutes, then nothing. Smells of exhaust under the hood.' },
-      { who: 'A drag racer', bench: 'b7/pan', bill: 160, says: 'Oil along the bottom edge of the engine on both sides, wet all the way round. I had the pan off to look at the bearings.' }
+      { tier: 1, who: 'The mail carrier', dmg: 'tierodL', paint: '#e8e6df', rim: '#2a2d33', says: 'It pulls to the left and the steering wheel sits crooked when I am going straight. Started after I clipped a kerb.' },
+      { tier: 1, who: "Dusty's cousin", dmg: 'tierodR', paint: '#8a4a2a', rim: '#c9c2a8', says: 'Wants to go right all the time. I hold the wheel a quarter turn left to keep it on the road.' },
+      { tier: 1, who: 'A college kid', dmg: 'wheelF', paint: '#c9a227', rim: '#2a2d33', says: 'Above thirty the steering wheel shakes so hard my hands go numb. The seat is calm. Below thirty it is fine.' },
+      { tier: 1, who: 'A rancher', dmg: 'tailpipe', paint: '#5a3a2a', rim: '#9aa0a8', says: 'No power at all since I backed into a stump. Runs hot, sounds like it is holding its breath.' },
+      { tier: 1, who: 'A farmer', bench: 'b1/drain', bill: 60, block: '#3d6b3a', faults: ['loose', 'over'], says: 'One drip, same spot on the floor every night, dead centre under the engine. I changed the oil last week.' },
+      { tier: 1, who: 'A kid with his first truck', bench: 'b9/plugs', bill: 90, block: '#2a2d33', faults: ['snug', 'loose', 'over'], says: 'I changed my own spark plugs. Now it chuffs and misses, and it never did before.' },
+      { tier: 2, who: 'A surveyor', dmg: 'ujoint', paint: '#2f4a6b', rim: '#9aa0a8', says: 'It clunks when I drop it into Drive, and there is a buzz in the floor when I accelerate that eases off when I lift.' },
+      { tier: 2, who: 'The vet', dmg: 'radiator', paint: '#7a1f1f', rim: '#c9c2a8', says: 'The needle is in the red inside two miles, and there is a green puddle under the front every morning.' },
+      { tier: 2, who: 'A fishing guide', dmg: 'tank', paint: '#3f5a52', rim: '#2a2d33', says: 'The garage stinks of gas and the gauge drops overnight with the key in my pocket.' },
+      { tier: 2, who: 'A plumber', bench: 'b10/exh-l', bill: 120, block: '#2f4a6b', faults: ['snug', 'loose', 'gasket'], says: 'Ticks like a sewing machine when it is cold, loudest on the driver side, and goes quiet once it is hot. I had the manifolds off for a broken stud.' },
+      { tier: 2, who: 'A welder', bench: 'b10/exh-r', bill: 120, block: '#7a1f1f', faults: ['snug', 'loose', 'gasket'], says: 'A sharp tick from the passenger side for the first few minutes, then nothing. Smells of exhaust under the hood.' },
+      { tier: 2, who: 'A roofer', bench: 'b8/pump', bill: 140, block: '#8a8f98', faults: ['snug', 'loose', 'gasket'], says: 'It loses coolant, and there is an orange crust running down the front of the block. New water pump went on last month.' },
+      { tier: 3, who: 'A school bus driver', dmg: 'axleR', paint: '#d9a514', rim: '#2a2d33', says: 'A shake I feel in the seat, not the steering wheel. It comes and goes with road speed whether I am on the gas or coasting, and one rear tire is wearing in patches.' },
+      { tier: 3, who: 'A hot-rodder', bench: 'b5/intake', bill: 200, block: '#b0281e', faults: ['order', 'snug', 'loose'], says: 'The idle hunts up and down and there is a hiss from the top of the engine. It ran fine before I swapped the intake.' },
+      { tier: 3, who: 'A drag racer', bench: 'b7/pan', bill: 190, block: '#1f1f22', faults: ['over', 'order', 'missing'], says: 'Oil along the bottom edge of the engine on both sides, wet all the way round. I had the pan off to look at the bearings.' }
     ],
     // Bought at the parts counter, fitted in the shop with the bolts, and felt on the road. groups: fasteners of step x1.
     upgrades: {

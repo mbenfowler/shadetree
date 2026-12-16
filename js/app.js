@@ -61,20 +61,55 @@
   var home = load(), state = home;
   function bay() { state = home.cust && home.cust.car ? (home.cust.car = adopt(home.cust.car) || fresh()) : home; }
   bay();
-  function custOffer() { var list = D.drive.customers || []; return list.length ? list[(home.custDone || 0) % list.length] : null; }
-  function custBill(c) { if (c.bench) return c.bill; var def = D.drive.damage[c.dmg]; return def.cost + ((D.drive.repairs[def.job] || {}).part || 0); }
+  // Who is waiting. Up to two at a time; the next one turns up after you have been out for a drive or put twenty minutes into your own Jeep.
+  function custTier() { var n = home.custDone || 0; return n >= 7 ? 3 : n >= 3 ? 2 : 1; }
+  function custArrive() {
+    var list = D.drive.customers || [], q = (home.custQueue || []).filter(function (e) { return e && list[e.i]; }), seen = home.custSeen, changed = !home.custQueue || q.length !== home.custQueue.length;
+    var due = !seen || (home.clock || 0) - seen.clock >= 20 || (home.outings || 0) > seen.outings;
+    while (q.length < 2 && (due || !seen)) {
+      var tier = custTier(), recent = home.custRecent || [], pool = [], i;
+      for (i = 0; i < list.length; i++) if (list[i].tier <= tier && !q.some(function (e) { return e.i === i; }) && recent.indexOf(i) === -1) pool.push(i);
+      if (!pool.length) for (i = 0; i < list.length; i++) if (list[i].tier <= tier && !q.some(function (e) { return e.i === i; })) pool.push(i);
+      if (!pool.length) break;
+      var pick = pool[Math.floor(Math.random() * pool.length)], o = list[pick];
+      q.push({ i: pick, fault: o.faults ? o.faults[Math.floor(Math.random() * o.faults.length)] : null });
+      changed = true;
+      if (seen) due = false;                                                // one at a time after the first two
+    }
+    if (changed) { home.custQueue = q; home.custSeen = { clock: home.clock || 0, outings: home.outings || 0 }; save(); }
+    return q;
+  }
+  function custBill(c) { if (c.bench) return c.bill + (c.fault === 'gasket' ? 50 : c.fault === 'order' || c.fault === 'over' ? 20 : 0); var def = D.drive.damage[c.dmg]; return def.cost + ((D.drive.repairs[def.job] || {}).part || 0); }
   // The joint a bench job turns on: { step, g (the fastener group), bolts }.
   function custJoint(c) {
     var a = c.bench.split('/'), step = E.activeSteps(E.buildContext(c.car.profile, D), D.steps).filter(function (s) { return s.id === a[0]; })[0];
     var g = step && step.fasteners.filter(function (f) { return f.id === a[1]; })[0];
     return g ? { step: a[0], g: g, bolts: ((c.car.bolts || {})[a[0]] || {})[a[1]] || [] } : null;
   }
+  // The joint as the customer left it. snug: run in, never torqued. loose, over: two at the wrong figure. order: tightened backwards. missing: one never went back in. gasket: done right, on an old gasket.
+  function custBolts(g, kind) {
+    var n = g.qty, order = E.torqueOrder(g), vals = g.torque.stages || [g.torque.value], bolts = [], k = 0, i;
+    if (!order) { order = []; for (i = 0; i < n; i++) order.push(i); }
+    for (i = 0; i < n; i++) bolts.push({ s: 'in', log: [], k: [], oil: false, oilAt: 0, heat: true, prep: !!g.prep, hand: true, dmg: null });   // heat: not rusted in, they were out last month
+    if (kind === 'snug') return bolts;
+    (kind === 'order' ? [order.slice().reverse()] : [order]).forEach(function (seq) { vals.forEach(function (v) { seq.forEach(function (x) { bolts[x].log.push(v); bolts[x].k.push(++k); }); }); });
+    var fin = vals[vals.length - 1], two = n > 2 ? [order[1], order[n - 2]] : [order[0]];
+    if (kind === 'loose') two.forEach(function (x) { bolts[x].log[bolts[x].log.length - 1] = Math.round(fin * 0.6); });
+    if (kind === 'over') two.forEach(function (x) { bolts[x].log[bolts[x].log.length - 1] = Math.round(fin * 1.3); });
+    if (kind === 'missing') bolts[order[n - 1]] = { s: 'out', log: [], k: [], oil: false, oilAt: 0, heat: true, prep: false, hand: false, dmg: null };
+    return bolts;
+  }
+  var CUST_HOW = { gasket: 'Bolts out, part off, new gasket on, part back on. Then every bolt to its figure, in order.',
+    missing: 'One never went back in. Start it by hand, run it in, torque it. If the joint still is not right, back them all off and do it again in order.',
+    snug: 'They were run in and left. Torque every one to its figure, in order.' };
+  var CUST_REDO = 'You cannot tell which ones are right, so none of them are. Back every one off, start each by hand (thread locker first where the joint calls for it), run them in, then torque them in order. If the part comes free with the last bolt, it gets a new gasket before it goes back on.';
   // Is the customer's fault fixed? Truck: the damage is gone. Engine: the cause is known and every fastener of the joint is right.
   function custFixed() {
     var c = home.cust;
     if (!c.bench) return !c.car.damage[c.dmg];
-    var j = custJoint(c);
-    return !!j && !!(c.car.symptoms[0] || {}).solved && j.bolts.length === j.g.qty && j.bolts.every(function (b) { return b.s === 'in' && b.log.length; }) && !E.evaluateGroup(j.g, j.bolts).length;
+    var j = custJoint(c), sym = c.car.symptoms[0] || {};
+    return !!j && !!sym.solved && !c.car.phys.off[sym.part] && j.bolts.length === j.g.qty && j.bolts.every(function (b) { return b.s === 'in' && b.log.length; }) &&
+      !E.testRun(E.buildContext(c.car.profile, D), D, c.car).symptoms.some(function (s) { return s.part === sym.part; });
   }
   // Your share of the bill: 10% for being there, up to 40% for finding it yourself (10 less a wrong guess, none if told), 50% for doing the repair yourself.
   function custShare(c, byWalt) {
@@ -618,6 +653,7 @@
     // After a drive: time on the clock, mishaps on the record, damage that stays until it is repaired, and joints relaxed by the heat.
     // silent: the mentor said nothing, so the symptoms are kept for the driver to trace back to a part.
     driveDone: function (res, silent) {
+      if (state === home) home.outings = (home.outings || 0) + 1;
       state.clock += res.minutes || 0; state.spent += res.cost || 0;
       (res.incidents || []).forEach(function (i) { if (i.kind === 'broke') state.mishaps.push({ id: 'drive-' + i.effect, text: 'On the road: ' + i.symptom }); });
       if (res.hits) state.mishaps.push({ id: 'drive-hit', text: 'On the road: hit something ' + res.hits + ' time' + (res.hits === 1 ? '' : 's') + '.' });
@@ -654,31 +690,39 @@
     },
     // Customer work. cust(): what is on offer, or what is in the bay. custDo: take | back.
     cust: function () {
-      var c = home.cust, o = c ? null : custOffer();
+      var c = home.cust, list = D.drive.customers || [], q = c ? [] : custArrive(), tier = custTier();
       var j = c && c.bench ? custJoint(c) : null;
-      return { active: c ? { who: c.who, says: c.says, bill: custBill(c), share: custShare(c, false), bench: c.bench || null,
+      var tint = null;
+      if (c) { tint = {}; if (c.paint) tint[0x7d8a5c] = parseInt(c.paint.slice(1), 16); if (c.rim) tint[0x9aa0a8] = parseInt(c.rim.slice(1), 16); if (c.block) tint[0xc8642a] = parseInt(c.block.slice(1), 16); }
+      return { active: c ? { who: c.who, says: c.says, bill: custBill(c), share: custShare(c, false), bench: c.bench || null, part: (c.car.symptoms[0] || {}).part, tint: tint,
+          how: c.bench ? CUST_HOW[c.fault] || CUST_REDO : '', cause: (c.car.symptoms[0] || {}).cause,
           joint: j ? { name: j.g.name, qty: j.g.qty, left: j.bolts.filter(function (b) { return !b.log.length; }).length } : null } : null,
-        offer: o ? { who: o.who, says: o.says, bill: custBill(o), bench: !!o.bench } : null, done: home.custDone || 0, earned: home.custEarned || 0 };
+        offers: q.map(function (e) { var o = list[e.i]; return { who: o.who, says: o.says, bill: custBill({ bench: o.bench, bill: o.bill, fault: e.fault, dmg: o.dmg }), bench: !!o.bench, tier: o.tier }; }),
+        tier: tier, next: tier === 1 ? 3 - (home.custDone || 0) : tier === 2 ? 7 - (home.custDone || 0) : 0, done: home.custDone || 0, earned: home.custEarned || 0 };
     },
-    custDo: function (what) {
+    custDo: function (what, n) {
       if (what === 'take' && !home.cust) {
-        var o = custOffer(); if (!o) return null;
-        var car = fresh(), c = { who: o.who, says: o.says, wrong: 0, car: car };
+        var q = custArrive(), e = q[Number(n) || 0], o = e && D.drive.customers[e.i]; if (!o) return null;
+        var car = fresh(), c = { who: o.who, says: o.says, wrong: 0, car: car, paint: o.paint, rim: o.rim, block: o.block, fault: e.fault };
         car.level = home.level; car.smart = home.smart;
         if (o.bench) {
           c.bench = o.bench; c.bill = o.bill;
           var j = custJoint(c), a = o.bench.split('/'), cx = E.buildContext(car.profile, D), bolts = [], i;
           if (!j) return null;
-          for (i = 0; i < j.g.qty; i++) bolts.push({ s: 'in', log: [], k: [], oil: false, oilAt: 0, heat: false, prep: !!j.g.prep, hand: true, dmg: null });   // run in, never torqued
+          bolts = custBolts(j.g, e.fault);
           car.bolts[a[0]] = {}; car.bolts[a[0]][a[1]] = bolts;
           var host = D.modelParts.filter(function (p) { return p.scene === 'bench' && E.matches(p.when, cx) && (p.bolts || []).some(function (s) { return s.step === a[0] && s.group === a[1]; }); })[0];
           if (!host) return null;
-          car.symptoms = [{ symptom: o.says, part: host.id, cause: j.g.name + ': run in and never torqued', solved: false, told: false }];
+          if (e.fault === 'gasket') car.phys.gasket[host.id] = 'used';
+          var found = E.testRun(cx, D, car).symptoms.filter(function (s) { return s.part === host.id; })[0];
+          if (!found) return null;
+          car.symptoms = [{ symptom: o.says, part: host.id, cause: found.where + ': ' + found.causes.join(', '), solved: false, told: false }];
         } else {
           c.dmg = o.dmg; car.damage[o.dmg] = { level: 1 };
           var item = E.damageList(E.buildContext(car.profile, D), D, car)[0];
           car.symptoms = [{ symptom: o.says, part: item.part, cause: item.name, solved: false, told: false }];
         }
+        home.custQueue = q.filter(function (x) { return x !== e; }); home.custRecent = (home.custRecent || []).concat([e.i]).slice(-5);
         home.cust = c; state = car;
       } else if (what === 'back' && home.cust) { home.cust = null; state = home; }
       else if (what === 'walt' && home.cust && (home.cust.car.symptoms[0] || {}).solved) { var paid = custSettle(true); ui.open = {}; ui.errors = {}; save(); return paid; }
