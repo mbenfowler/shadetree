@@ -333,6 +333,14 @@
       rad: { name: 'radiator', part: 150, groups: ['radfix'] }, pipe: { name: 'tailpipe', part: 25, groups: ['pipeclamp'] },
       tank: { name: 'fuel tank', part: 190, groups: ['tankskid', 'tankstrap'] }, bumper: { name: 'front bumper', part: 40, groups: ['bumper'] }
     },
+    // Bought at the parts counter, fitted in the shop with the bolts, and felt on the road. groups: fasteners of step x1.
+    upgrades: {
+      lift: { name: '2-inch lift', price: 320, groups: ['shockF', 'shockR'], about: 'Clears taller rocks. Sits higher, so it tips over sooner.' },
+      tires: { name: '33-inch mud tires', price: 480, groups: ['lugs20'], about: 'More grip in dirt and mud, and a little more clearance.' },
+      lockers: { name: 'Locking differentials', price: 640, groups: ['diffF', 'diffR'], about: 'Both wheels on an axle turn together. It climbs what it used to spin on.' },
+      skid: { name: 'Engine skid plate', price: 140, groups: ['engskid'], about: 'Steel between the rocks and the oil pan.' },
+      snorkel: { name: 'Snorkel', price: 180, groups: ['snorkel'], about: 'Air from roof height. Deep water and fast fords stop drowning it.' }
+    },
     damage: {
       bumperF: { job: 'bumper', part: 'front', zone: 'front', cosmetic: true, name: 'Front bumper and grille pushed in', minutes: 45, cost: 60 },
       fenderL: { part: 'front', zone: 'frontL', cosmetic: true, name: 'Driver-side fender crumpled', minutes: 40, cost: 70 },

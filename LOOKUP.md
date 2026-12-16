@@ -8,7 +8,7 @@ Every figure in the game was drafted from general knowledge. This is the list of
 
 Facts such as a torque figure or a thread size are free to record. Do not copy a manual's wording or drawings.
 
-45 of 58 figures still need checking.
+47 of 65 figures still need checking.
 
 ## Donor truck manual
 
@@ -53,6 +53,8 @@ These depend on whose mounts, adapter, radiator and regulator you buy. The figur
 | Radiator mounting bolts | Cooling system | 4 | M6 x 1.0 | 10 mm | 89 in-lb | | |
 | Electric fan and shroud bolts | Cooling system | 4 | M6 x 1.0 | 10 mm | 53 in-lb | | |
 | Filter and regulator bracket bolts | Fuel system | 2 | M6 x 1.0 | 10 mm | 89 in-lb | | |
+| Engine skid plate bolts | Road repairs | 4 | null | 15 mm | 40 lb-ft | | |
+| Snorkel bracket screws | Road repairs | 6 | null | 10 mm | 60 in-lb | | |
 
 ## General practice
 

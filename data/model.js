@@ -21,7 +21,12 @@
   function tube(from, to, r, c) { return { t: 'tube', from: from, to: to, r: r, c: c }; }
   function wheel(x, z) { return [cyl([x, 15.5, z], 15.5, 10.5, 'z', C.tire), cyl([x, 15.5, z + (z > 0 ? 1 : -1) * 5.4], 8, 0.6, 'z', C.rim)]; }
 
-  C.bent = '#8a3b2e';
+  C.bent = '#8a3b2e'; C.up = '#d98a2b';
+  function up(id, name, about, shapes, bolts) {
+    var a = {}, b = {}; a['job.up-' + id] = 'fit'; b['up.' + id] = 'fitted';
+    return { id: 'r-up-' + id, name: name, system: 'Upgrades', stock: true, when: { any: [a, b] }, pull: [0, -6, 0], about: about, shapes: shapes,
+      bolts: bolts.map(function (x) { return Object.assign({ step: 'x1', holds: false }, x); }) };
+  }
   function fix(job, stage, name, about, shapes, bolts) {
     var when = {}; when['job.' + job] = stage;
     return { id: 'r-' + job + (stage === 'strip' ? '-old' : ''), name: name, system: 'Road repair', stock: true, when: when, pull: [0, -6, 0], about: about, shapes: shapes,
@@ -107,6 +112,18 @@
     fix('tank', 'fit', 'New fuel tank and skid plate', 'Strap nuts are barely more than snug.', [box([-57, 17.6, 0], [11, 0.9, 26], C.alu)], TANK),
     fix('bumper', 'strip', 'Bent front bumper', 'Pushed in and hanging by one end.', [box([75.5, 23, 0], [2.5, 4.5, 60], C.bent, [0, 9, 0])], BUMP),
     fix('bumper', 'fit', 'New front bumper', 'Four screws into the frame horns.', [box([76, 23, 0], [2.5, 4.5, 60], C.frame)], BUMP),
+    // Upgrades: there once the job is open, and from then on.
+    up('lift', 'Lift: spring spacers and longer shocks', 'Two inches. Clears taller rocks, and tips over sooner.', [cyl([46.5, 23, -19], 2.6, 3, 'y', C.up), cyl([46.5, 23, 19], 2.6, 3, 'y', C.up), cyl([-46.5, 23, -19], 2.6, 3, 'y', C.up), cyl([-46.5, 23, 19], 2.6, 3, 'y', C.up),
+      tube([50, 15, -21], [50, 30, -17], 0.9, C.up), tube([50, 15, 21], [50, 30, 17], 0.9, C.up), tube([-43, 15, -21], [-40, 30, -17], 0.9, C.up), tube([-43, 15, 21], [-40, 30, 17], 0.9, C.up)],
+      [{ group: 'shockF', place: [row([49.2, 14.6, -22], [1.6, 0, 0], [0, 0, -1], 2), row([49.2, 14.6, 22], [1.6, 0, 0], [0, 0, 1], 2)] }, { group: 'shockR', place: [row([-43, 14.4, -21], [0, 0, 42], [0, -1, 0], 2)] }]),
+    up('tires', '33-inch mud tires', 'More bite off the road and a little more room under the axles.', [cyl([46.5, 15.5, 29], 17.2, 11.6, 'z', C.tire), cyl([46.5, 15.5, -29], 17.2, 11.6, 'z', C.tire), cyl([-46.5, 15.5, 29], 17.2, 11.6, 'z', C.tire), cyl([-46.5, 15.5, -29], 17.2, 11.6, 'z', C.tire)],
+      [{ group: 'lugs20', place: [{ c: [46.5, 15.5, -35.7], r: 2.3, n: [0, 0, -1], count: 5 }, { c: [46.5, 15.5, 35.7], r: 2.3, n: [0, 0, 1], count: 5 }, { c: [-46.5, 15.5, -35.7], r: 2.3, n: [0, 0, -1], count: 5 }, { c: [-46.5, 15.5, 35.7], r: 2.3, n: [0, 0, 1], count: 5 }] }]),
+    up('lockers', 'Locking differentials', 'Both wheels on an axle turn together. It climbs what it used to spin on.', [cyl([50.4, 15.5, -8], 5.2, 1.2, 'x', C.up), cyl([-50.4, 15.5, 0], 5.2, 1.2, 'x', C.up)],
+      [{ group: 'diffF', place: [{ c: [51.1, 15.5, -8], r: 4.5, n: [1, 0, 0], count: 10 }] }, { group: 'diffR', place: [{ c: [-51.1, 15.5, 0], r: 4.5, n: [-1, 0, 0], count: 10 }] }]),
+    up('skid', 'Engine skid plate', 'Steel between the rocks and the oil pan.', [box([44, 17.6, 0], [22, 0.8, 24], C.alu)],
+      [{ group: 'engskid', place: [row([35, 17.1, -11], [0, 0, 22], [0, -1, 0], 2), row([53, 17.1, -11], [0, 0, 22], [0, -1, 0], 2)] }]),
+    up('snorkel', 'Snorkel', 'The engine breathes from roof height. Deep water stops being the end of the day.', [tube([42, 43, 27.5], [26, 45, 27.5], 1.7, C.tire), tube([26, 45, 27.5], [17, 68, 27.5], 1.7, C.tire), box([17, 70, 27.5], [3.4, 3.4, 3.4], C.tire)],
+      [{ group: 'snorkel', place: [row([40, 43, 29.3], [-5, 0, 0], [0, 0, 1], 3), row([22.5, 53, 29.3], [-2, 5, 0], [0, 0, 1], 3)] }]),
     { id: 'raxle', name: 'Rear axle', system: 'Driveline', stock: true, pull: [0, 0, 0], rules: ['d35'],
       about: 'Takes all the torque in two-wheel drive. The stock light-duty axle is the first thing a V8 breaks.',
       shapes: [cyl([-46.5, 15.5, 0], 1.6, 50, 'z', C.iron), cyl([-46.5, 15.5, 0], 5.5, 7, 'z', C.iron), cyl([-41, 16, 0], 2, 6, 'x', C.iron)] },

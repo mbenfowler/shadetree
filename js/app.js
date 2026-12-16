@@ -28,6 +28,7 @@
     s.drive = Object.assign({}, f.drive, s.drive);
     if (!s.damage || typeof s.damage !== 'object') s.damage = {};
     if (!s.jobs || typeof s.jobs !== 'object') s.jobs = {};
+    if (!s.upgrades || typeof s.upgrades !== 'object') s.upgrades = {};
     if (!Array.isArray(s.symptoms)) s.symptoms = [];
     s.heat = Object.assign({}, f.heat, s.heat); s.diagnosed = Number(s.diagnosed) || 0;
     s.clock = Number(s.clock) || 0; s.spent = Number(s.spent) || 0; s.repairs = Number(s.repairs) || 0;
@@ -66,7 +67,7 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  function ctx() { var c = E.buildContext(state.profile, D); c.job = state.jobs || {}; return c; }       // job: road repairs in hand, which put their parts on the model
+  function ctx() { var c = E.buildContext(state.profile, D); c.job = state.jobs || {}; c.up = state.upgrades || {}; return c; }       // job: road repairs in hand, which put their parts on the model
   function badge(cls, text) { return '<span class="badge ' + esc(cls) + '">' + esc(text || cls) + '</span>'; }
   function num(n) { return n == null ? '-' : Number(n).toLocaleString(); }
 
@@ -532,7 +533,7 @@
     state.tested = false;
     if (sid === 'x1') {                                         // a road repair: the job closes itself when the last fastener is right
       var fin = E.jobsFinish(D, state);
-      if (fin) { state.jobs = fin.jobs; state.bolts = fin.bolts; state.damage = fin.damage; clearJobParts(); r.jobDone = 'Repaired: ' + fin.names.join(' and ') + '. Done by the book.'; }
+      if (fin) { state.jobs = fin.jobs; state.bolts = fin.bolts; state.damage = fin.damage; clearJobParts(); fin.fitted.forEach(function (u) { state.upgrades[u] = 'fitted'; }); r.jobDone = (fin.fitted.length ? 'Fitted: ' : 'Repaired: ') + fin.names.join(' and ') + (fin.fitted.length ? '. It will drive differently now.' : '. Done by the book.'); }
     }
     save();
     return r;
@@ -644,11 +645,13 @@
     world: {
       money: function () { return { spent: state.spent || 0, budget: state.budget || 0 }; },
       earn: function (n) { state.budget = (state.budget || 0) + (Number(n) || 0); save(); },         // paid for a parts run: it goes into the project's budget
-      store: function () { return { ordered: Object.keys(state.bom).filter(function (id) { return state.bom[id].status === 'ordered'; }).length, cb: !!state.cb, cbPrice: 60 }; },
+      store: function () { return { ordered: Object.keys(state.bom).filter(function (id) { return state.bom[id].status === 'ordered'; }).length, cb: !!state.cb, cbPrice: 60,
+        upgrades: Object.keys(D.drive.upgrades).map(function (id) { var u = D.drive.upgrades[id]; return { id: id, name: u.name, price: u.price, about: u.about, state: state.upgrades[id] || null }; }) }; },
       storeDo: function (what) {
         var n = 0;
         if (what === 'pickup') Object.keys(state.bom).forEach(function (id) { if (state.bom[id].status === 'ordered') { state.bom[id].status = 'have'; n++; } });
         else if (what === 'cb' && !state.cb) { state.cb = true; state.spent += 60; n = 1; }
+        else if (/^up-/.test(what) && D.drive.upgrades[what.slice(3)] && !state.upgrades[what.slice(3)]) { state.upgrades[what.slice(3)] = 'bought'; state.spent += D.drive.upgrades[what.slice(3)].price; n = 1; }
         save();
         return { n: n };
       },

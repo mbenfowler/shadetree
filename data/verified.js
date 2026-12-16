@@ -34,7 +34,12 @@
     {"kind":"fastener","key":"x1/pipeclamp","torque":"35 lb-ft","source":"1998 TJ service manual, p. 11-9 (clamp nut, 48 N·m)","by":"","date":"2026-12-15"},
     {"kind":"fastener","key":"x1/tankskid","torque":"138 in-lb","source":"1998 TJ service manual, p. 13-6 (skid plate to crossmember nuts, 16 N·m); the number of nuts is not stated","by":"","date":"2026-12-15"},
     {"kind":"fastener","key":"x1/tankstrap","torque":"40 in-lb","source":"1998 TJ service manual, p. 13-6 (fuel tank strap nuts, 5 N·m)","by":"","date":"2026-12-15"},
-    {"kind":"fastener","key":"x1/bumper","torque":"77 lb-ft","source":"1998 TJ service manual, p. 13-13 (front bumper screw, 104 N·m); the number of screws is not stated","by":"","date":"2026-12-15"}
+    {"kind":"fastener","key":"x1/bumper","torque":"77 lb-ft","source":"1998 TJ service manual, p. 13-13 (front bumper screw, 104 N·m); the number of screws is not stated","by":"","date":"2026-12-15"},
+    {"kind":"fastener","key":"x1/shockF","torque":"250 in-lb","source":"1998 TJ service manual, p. 2-6 and p. 2-10 (front shock lower nuts, 28 N·m)","by":"","date":"2026-12-16"},
+    {"kind":"fastener","key":"x1/shockR","torque":"74 lb-ft","source":"1998 TJ service manual, p. 2-13 (rear shock lower nut, 100 N·m)","by":"","date":"2026-12-16"},
+    {"kind":"fastener","key":"x1/lugs20","torque":"100 lb-ft","size":"1/2-20","source":"1998 TJ service manual, p. 22-10 (115 to 156 N·m, 85 to 115 lb-ft); 100 is the middle of the range","by":"","date":"2026-12-16"},
+    {"kind":"fastener","key":"x1/diffF","torque":"30 lb-ft","source":"1998 TJ service manual, p. 3-37 (cover bolts, 41 N·m); the number of bolts is not stated","by":"","date":"2026-12-16"},
+    {"kind":"fastener","key":"x1/diffR","torque":"30 lb-ft","source":"1998 TJ service manual, rear axle section (cover bolts, 41 N·m); the number of bolts is not stated","by":"","date":"2026-12-16"}
   ];
   // END FINDINGS
   root.SwapData = root.SwapData || {};

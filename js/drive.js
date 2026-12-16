@@ -98,7 +98,7 @@ window.ShadetreeDrive = (function () {
     bought: ['Sold! No refunds, no returns, no eye contact.', 'She\'s yours. I\'ll have the boy pull it. I\'m the boy.', 'Pleasure. If it knocks, that\'s just it saying hello.'],
     sold: ['That one\'s yours already. You forget quick.']
   };
-  var CLERK = { hello: 'Parts counter. What do you need?', none: 'Nothing here under your name.', got: 'There you go. Sign here.', cb: 'Channel nineteen. Keep it clean.', have: 'You have one of those already.' };
+  var CLERK = { hello: 'Parts counter. What do you need?', none: 'Nothing here under your name.', got: 'There you go. Sign here.', cb: 'Channel nineteen. Keep it clean.', have: 'You have one of those already.', up: 'It is in the back of your Jeep. Walt will make you fit it yourself, with a torque wrench.' };
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -980,7 +980,8 @@ window.ShadetreeDrive = (function () {
       var s = Wd.store();
       html += '<p><strong>Counter</strong> ' + esc(G.placeSay) + '</p>' +
         '<div class="v3d-row"><span class="g">Ordered parts waiting<br><span class="sub">' + s.ordered + ' line' + (s.ordered === 1 ? '' : 's') + ' marked Ordered on the Parts tab</span></span><button type="button" data-d="place:pickup"' + (s.ordered ? '' : ' disabled') + '>Collect</button></div>' +
-        '<div class="v3d-row"><span class="g">CB radio<br><span class="sub">Talk to other drivers who have one. $' + s.cbPrice + '</span></span>' + (s.cb ? '<span class="badge done">fitted</span>' : '<button type="button" data-d="place:cb">Buy</button>') + '</div>';
+        '<div class="v3d-row"><span class="g">CB radio<br><span class="sub">Talk to other drivers who have one. $' + s.cbPrice + '</span></span>' + (s.cb ? '<span class="badge done">fitted</span>' : '<button type="button" data-d="place:cb">Buy</button>') + '</div>' +
+        (s.upgrades || []).map(function (u) { return '<div class="v3d-row"><span class="g">' + esc(u.name) + '<br><span class="sub">' + esc(u.about) + ' $' + u.price + '</span></span>' + (u.state ? '<span class="badge ' + (u.state === 'fitted' ? 'done">fitted' : 'ready">in the box') + '</span>' : '<button type="button" data-d="place:up-' + u.id + '">Buy</button>') + '</div>'; }).join('');
     } else {
       var y = Wd.yard(p.id);
       html += '<p><strong>Dusty</strong> ' + esc(G.placeSay) + '</p>' + y.lots.map(function (l) {
@@ -1000,7 +1001,7 @@ window.ShadetreeDrive = (function () {
     if (!p || !Wd) return;
     if (what === 'leave') { G.placeShut = G.place; G.place = null; showPlace(); return; }
     if (what === 'run') { runStart(p); return; }
-    if (p.kind === 'store') { var n = Wd.storeDo(what).n; G.placeSay = what === 'cb' ? (n ? CLERK.cb : CLERK.have) : n ? CLERK.got : CLERK.none; }
+    if (p.kind === 'store') { var n = Wd.storeDo(what).n; G.placeSay = /^up-/.test(what) ? CLERK.up : what === 'cb' ? (n ? CLERK.cb : CLERK.have) : n ? CLERK.got : CLERK.none; }
     else { var res = Wd.yardDo(p.id, Number(lot), what); dustySays(res.kind); }
     showPlace();
   }

@@ -1129,6 +1129,21 @@ window.ShadetreeView = (function () {
       (v.stage === 'strip' ? '<div class="actions"><button type="button" class="primary" data-v="jobfit" data-id="' + esc(job) + '"' + (v.canFit ? '' : ' disabled') + '>Fit the new ' + esc(v.name) + ' &middot; $' + v.part + '</button></div>' : '') + '</div>';
   }
   var jobFirst = {};
+  // Upgrades bought at the parts counter: waiting to be fitted, being fitted, or on.
+  function upgradesHtml(snap) {
+    var ups = snap.st.upgrades || {}, ids = Object.keys(D.drive.upgrades).filter(function (id) { return ups[id]; });
+    if (!ids.length || !working()) return '';
+    return '<div class="card"><h2 class="v3d-name">Upgrades</h2><p class="sub">Bought at the parts counter in town. They do nothing in the box.</p>' + ids.map(function (id) {
+      var u = D.drive.upgrades[id], v = E.jobView(D, snap.st, 'up-' + id), on = ups[id] === 'fitted';
+      var row = '<div class="v3d-row">' + badge(on ? 'done' : v.stage ? 'ready' : 'locked', on ? 'fitted' : v.stage ? 'fitting' : 'in the box') + '<span class="g">' + esc(u.name) + '<br><span class="sub">' + esc(u.about) + '</span></span>' +
+        (on || v.stage ? '' : '<button type="button" class="primary" data-v="jobopen" data-id="up-' + esc(id) + '">Fit it</button>') + '</div>';
+      if (!v.stage) return row;
+      return row + '<div class="v3d-job2">' + v.groups.map(function (g) {
+        return '<div class="v3d-row">' + badge(g.ok ? 'done' : 'ready', g.ok ? 'torqued' : g.faults.length ? 'to do' : 'to fit') + '<span class="g">' + esc(g.name) + ' &times; ' + g.qty + (g.faults.length ? '<br><span class="sub">' + esc(g.faults.join(', ')) + '</span>' : '') +
+          '</span><button type="button" data-v="group" data-id="x1/' + esc(g.id) + '">Go</button></div>';
+      }).join('') + '</div>';
+    }).join('') + '</div>';
+  }
 
   // What the last drive left behind: damage to repair, and (with a silent mentor) symptoms to trace back to a part.
   function aftermathHtml(snap) {
@@ -1154,12 +1169,12 @@ window.ShadetreeView = (function () {
   function panelHtml(snap) {
     if (view.mode === 'mock') return mockCard(snap);
     var html = '', part = view.selected ? partById(view.selected) : null, inJob = Object.keys(snap.st.jobs || {}).length > 0;
-    if (view.scene === 'vehicle' && working() && part && inJob) html += aftermathHtml(snap);       // a repair in hand stays in view while you are on its bolts
+    if (view.scene === 'vehicle' && working() && part && inJob) html += aftermathHtml(snap) + upgradesHtml(snap);       // a repair in hand stays in view while you are on its bolts
     if (part) html += partCard(part, snap);
     if (view.scene === 'vehicle' && !part) {
       html += '<div class="card"><p><strong>Two places to turn wrenches.</strong> The engine is built on the bench. The skid plate, mounts, transmission, transfer case and driveshaft are bolted up here on the Jeep.</p><div class="actions"><button type="button" class="primary" data-v="scene" data-id="bench">Go to the engine on the bench</button></div></div>';
     }
-    if (view.scene === 'vehicle' && working() && !part) html += aftermathHtml(snap);
+    if (view.scene === 'vehicle' && working() && !part) html += aftermathHtml(snap) + upgradesHtml(snap);
     html += jobsCard(snap);
     var systems = [], list = D.modelParts.filter(function (p) { return sceneOf(p) === view.scene && E.matches(p.when, snap.ctx); });
     list.forEach(function (p) { if (systems.indexOf(p.system) === -1) systems.push(p.system); });
@@ -1265,6 +1280,7 @@ window.ShadetreeView = (function () {
     var after = { settled: 0 };
     window.ShadetreeDrive.start(el, { plan: plan, ctx: snap.ctx, sound: view.sound, damage: snap.st.damage || {},
       radio: !plan.items.some(function (i) { return i.id === 'battery'; }),   // the set in the dash needs the battery
+      upgrades: (function () { var u = {}, s = snap.st.upgrades || {}; Object.keys(s).forEach(function (k) { if (s[k] === 'fitted') u[k] = true; }); return u; })(),
       lights: !plan.items.some(function (i) { return ['battery', 'grounds', 'gnd-old', 'paint', 'feeds'].indexOf(i.id) !== -1; }),   // headlights need power and a ground
       free: !!free, world: api.world,
       partFor: function (name) { return E.damagePart(name, plan.cfg, snap.ctx); },
@@ -1485,7 +1501,7 @@ window.ShadetreeView = (function () {
     else if (act === 'driveask') view.askWalt = true;
     else if (act === 'jobopen') {
       var jo = api.job('open', id);
-      if (jo) { var jg = E.jobView(D, api.state(), id).groups[0]; view.group = { step: 'x1', group: jg.id }; view.selected = null; focusGroup('x1', jg.id); toast('The job is open. Take the old one off first.', 'ok'); }
+      if (jo) { var jg = E.jobView(D, api.state(), id).groups[0]; view.group = { step: 'x1', group: jg.id }; view.selected = null; focusGroup('x1', jg.id); toast(/^up-/.test(id) ? 'It is offered up. Start each fastener by hand, run it in, torque it.' : 'The job is open. Take the old one off first.', 'ok'); }
     }
     else if (act === 'jobfit') {
       var jf = api.job('fit', id);

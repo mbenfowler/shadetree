@@ -350,7 +350,15 @@
         F('pipeclamp', 'Exhaust clamp nuts', 2, null, T(35, 'lb-ft'), ANY_ROW, 'medium', 'Bring the two nuts up evenly.'),
         F('tankskid', 'Fuel tank skid plate nuts', 4, null, T(138, 'in-lb'), ANY_ROW, 'medium', 'Inch-pounds. Support the tank before the last one comes off. How many there are is not counted yet.'),
         F('tankstrap', 'Fuel tank strap nuts', 2, null, T(40, 'in-lb'), ANY_ROW, 'medium', 'Barely more than snug: 40 inch-pounds.'),
-        F('bumper', 'Front bumper screws', 4, null, T(77, 'lb-ft'), ANY_ROW, 'low', 'Torx heads on the real thing. How many there are is not counted yet.')
+        F('bumper', 'Front bumper screws', 4, null, T(77, 'lb-ft'), ANY_ROW, 'low', 'Torx heads on the real thing. How many there are is not counted yet.'),
+        // upgrades bought at the parts counter and fitted here
+        F('shockF', 'Front shock lower nuts', 4, null, T(250, 'in-lb'), ANY_ROW, 'medium', 'Two a side, in inch-pounds. Torque them with the weight on the springs.'),
+        F('shockR', 'Rear shock lower nuts', 2, null, T(74, 'lb-ft'), ANY_ROW, 'medium', 'One a side. Finger tight until the Jeep is back on its wheels.'),
+        F('lugs20', 'Lug nuts, all four wheels', 20, '1/2-20', T(100, 'lb-ft'), ANY_ROW, 'medium', 'Five a wheel. Star pattern on each, with the wheel on the ground.'),
+        F('diffF', 'Front differential cover bolts', 10, null, T(30, 'lb-ft'), CIRCLE_STAR, 'medium', 'New sealant, then refill the gear oil. How many bolts there are is not stated in the book.'),
+        F('diffR', 'Rear differential cover bolts', 10, null, T(30, 'lb-ft'), CIRCLE_STAR, 'medium', 'New sealant, then refill the gear oil. How many bolts there are is not stated in the book.'),
+        F('engskid', 'Engine skid plate bolts', 4, null, T(40, 'lb-ft'), ANY_ROW, 'low', 'Not a factory part: the figure comes with the kit.'),
+        F('snorkel', 'Snorkel bracket screws', 6, null, T(60, 'in-lb'), ANY_ROW, 'low', 'Not a factory part: the figure comes with the kit.')
       ], checks: [] }
   ];
 
@@ -360,7 +368,7 @@
     bell: '15', bellm: '15', conv: '15', mounts: '18', frame: '18', tcase: '15', tcasem: '15', skid: '19', straps: '8',
     radbolts: '10', exhflange: '15', rstraps: '8', fstraps: '8', fflange: '13', smount: '13', stcase: '15', sbell: '15', smounts: '19', sbrackets: '15',
     nrad: '10', fan: '10', hclamps: '8', regbracket: '10', fuelclips: '10', 'manflange-l': '15', 'manflange-r': '15', o2s: '22', yclamp: '15', hangers: '13',
-    lugs: '19', tienuts: '19', tieclamp: '15', radfix: '10', pipeclamp: '15', tankskid: '13', tankstrap: '13', bumper: '18',
+    shockF: '13', shockR: '18', lugs20: '19', diffF: '13', diffR: '13', engskid: '15', snorkel: '10', lugs: '19', tienuts: '19', tieclamp: '15', radfix: '10', pipeclamp: '15', tankskid: '13', tankstrap: '13', bumper: '18',
     pcmbracket: '10', fusebox: '10', tbracket: '10', psfit: '18', psclamp: '8', iclamps: '8', acbolts: '15', aclines: '13', coolermount: '10', coolerfit: '18', slave: '13' };
   // Fasteners that need thread locker on the threads before they go in.
   var PREP = { flex: true, fly: true };
@@ -369,7 +377,7 @@
   var MUST_COME_OFF = { b2: [['e-exh-l', 'Driver-side manifold lifted off the engine'], ['e-exh-r', 'Passenger-side manifold lifted off the engine']],
     b3: [['e-intake', 'Intake manifold lifted off the engine']] };
   // Where each figure is most likely to be found. Anything not listed is in the donor truck's manual.
-  var WHERE = { kit: ['pp', 'plates', 'frame', 'mounts', 'bellm', 'nrad', 'fan', 'regbracket'], jeep: ['tcase', 'tcasem', 'skid', 'straps', 'slave', 'lugs', 'tienuts', 'tieclamp', 'radfix', 'pipeclamp', 'tankskid', 'tankstrap', 'bumper'],
+  var WHERE = { kit: ['engskid', 'snorkel', 'pp', 'plates', 'frame', 'mounts', 'bellm', 'nrad', 'fan', 'regbracket'], jeep: ['tcase', 'tcasem', 'skid', 'straps', 'slave', 'lugs', 'tienuts', 'tieclamp', 'radfix', 'pipeclamp', 'tankskid', 'tankstrap', 'bumper', 'shockF', 'shockR', 'lugs20', 'diffF', 'diffR'],
     shop: ['hclamps', 'psclamp', 'iclamps', 'fuelclips', 'pcmbracket', 'fusebox', 'tbracket', 'hangers', 'yclamp', 'coolermount'] };
   steps.forEach(function (s) {
     (s.fasteners || []).forEach(function (f) {
