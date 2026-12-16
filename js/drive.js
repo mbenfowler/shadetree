@@ -180,7 +180,7 @@ window.ShadetreeDrive = (function () {
   function mudAt(x, z, pad) { for (var i = 0; i < MUD.length; i++) if (Math.hypot(x - MUD[i].x, z - MUD[i].z) < MUD[i].r + (pad || 0)) return true; return false; }
   // What each surface gives: pull the tires can make in high and low range, the most it will corner and brake at, and what it costs to roll through (all m/s2).
   var GRIP = { road: { hi: 6.5, lo: 7, lat: 8.5, brake: 9.5, drag: 0 }, yard: { hi: 6.5, lo: 7, lat: 8.5, brake: 9.5, drag: 0 }, trail: { hi: 2.3, lo: 5.6, lat: 5.5, brake: 6.5, drag: 0.5 },
-    grass: { hi: 3.2, lo: 5.6, lat: 5, brake: 6, drag: 0.9 }, water: { hi: 2.6, lo: 5, lat: 4, brake: 5, drag: 3.4 }, mud: { hi: 1.9, lo: 4.2, lat: 3.2, brake: 4, drag: 1.4 } };
+    grass: { hi: 3.2, lo: 5.6, lat: 5, brake: 6, drag: 0.9 }, water: { hi: 3.2, lo: 5.4, lat: 4, brake: 5, drag: 3.4 }, mud: { hi: 1.9, lo: 4.2, lat: 3.2, brake: 4, drag: 1.4 } };
 
   // ---------- records, and work for Dusty ----------
   // Kept on this computer, apart from the project: best jump off each ramp, best lap, best hill climb, parts runs done.
@@ -1399,7 +1399,7 @@ window.ShadetreeDrive = (function () {
       if (speed < 0.6 && thr > 0.5 && (G.bogT += dt) > 1.8) { G.bogT = -6; status(G.low ? 'Bogged. Ease off, then a steady foot.' : 'Bogged. Low range (L), and a steady foot.', 'warn'); once('bog', function () { tell('Mud wants momentum. Go in with some speed and do not lift. Stuck already? Low range, and do not spin it.'); }); }
     } else { G.sink = Math.max(0, G.sink - dt * 2); G.bogT = 0; }
     var longUse = Math.abs(a - 0) + brake * GR.brake;                                  // how much of the grip is spent going and stopping
-    var res = 0.22 + 0.0008 * G.v * G.v + GR.drag + (surf === 'mud' ? G.sink * 0.8 + 0.025 * G.v * G.v : 0) + (running && G.drive ? (G.low ? 1.6 : 0.5) * (1 - thr) : 0) +
+    var res = 0.22 + 0.0008 * G.v * G.v + (surf === 'water' ? 0.2 + GR.drag * Math.min(1, speed / 5) : GR.drag) + (surf === 'mud' ? G.sink * 0.8 + 0.025 * G.v * G.v : 0) + (running && G.drive ? (G.low ? 1.6 : 0.5) * (1 - thr) : 0) +
       brake * GR.brake * gk + (G.hung ? 9 : 0) + (surf === 'mud' ? G.wet * 0.5 : 0) + (G.dragging ? 2.5 : 0) + (G.eng === 'dead' ? 1.2 : 0) + Math.abs(G.drift) * 5;
     if (G.air) res = 0.1;
     if (Math.abs(G.v) <= res * dt) { if (Math.abs(a) <= res) G.v = 0; } else G.v -= Math.sign(G.v) * res * dt;
@@ -1480,8 +1480,8 @@ window.ShadetreeDrive = (function () {
     // water and rocks
     if (surf === 'water' && !G.air) {
       if (speed > 1.5 && Math.random() < dt * 20) puff(G.x + (Math.random() - 0.5) * 1.6, G.y + 0.5, G.z + (Math.random() - 0.5) * 2, 0xdfeaf0, 0.5, 2.2, 0.6);
-      var deep = waterDepth(G.x, G.z) + G.wet * 0.25;
-      if (G.eng === 'on' && !U.snorkel && (deep > 0.6 || mph > 14 - 5 * G.wet)) { G.eng = 'off'; G.wetUntil = G.t + (deep > 0.6 ? 6 : 4); G.sfx.push(['splash', 0.8]); status(deep > 0.6 ? 'Water over the air intake. It drowned. Winch out (E) or call for a push (B).' : 'Too fast into the water. It drowned the ignition. Let it sit, then press I.', 'bad'); once('wet', function () { tell(deep > 0.6 ? 'That is deeper than the intake. Without a snorkel it stops right there, every time.' : 'Walking pace through water. Always.'); }); }
+      var deep = inside(NOTCH, G.x, G.z) ? waterDepth(G.x, G.z) + G.wet * 0.25 : 0;        // only the pond in the Notch is deep enough to drown it standing still: the creek ford always goes at a crawl
+      if (G.eng === 'on' && !U.snorkel && (deep > 0.6 || mph > 14 - 4 * G.wet)) { G.eng = 'off'; G.wetUntil = G.t + (deep > 0.6 ? 6 : 4); G.sfx.push(['splash', 0.8]); status(deep > 0.6 ? 'Water over the air intake. It drowned. Winch out (E) or call for a push (B).' : 'Too fast into the water. It drowned the ignition. Let it sit, then press I.', 'bad'); once('wet', function () { tell(deep > 0.6 ? 'That is deeper than the intake. Without a snorkel it stops right there, every time.' : 'Walking pace through water. Always.'); }); }
     }
     if (!G.air && rockAt(G.x + Math.sin(G.h) * 1.2, G.z + Math.cos(G.h) * 1.2) + notchRock(G.x + Math.sin(G.h) * 1.2, G.z + Math.cos(G.h) * 1.2) > 0.1) {
       G.jolt = Math.max(G.jolt || 0, Math.min(1, speed / 5));
