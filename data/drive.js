@@ -330,17 +330,28 @@
     // Repairs you can do yourself, with the bolts. part: what the new part costs. groups: fasteners of step x1.
     repairs: {
       tierod: { name: 'tie rod', part: 45, groups: ['tienuts', 'tieclamp'] }, wheel: { name: 'front wheel', part: 70, groups: ['lugs'] },
+      ujoint: { name: 'rear U-joint', part: 30, groups: ['ujstraps'] }, axle: { name: 'rear axle shaft', part: 110, groups: ['axlecover'] },
       rad: { name: 'radiator', part: 150, groups: ['radfix'] }, pipe: { name: 'tailpipe', part: 25, groups: ['pipeclamp'] },
       tank: { name: 'fuel tank', part: 190, groups: ['tankskid', 'tankstrap'] }, bumper: { name: 'front bumper', part: 40, groups: ['bumper'] }
     },
     // Customer work: somebody leaves a truck with a complaint. dmg: what is really wrong (a damage id above).
+    // truck: dmg names what is really wrong (a damage id below). bench: an engine on the stand, with one joint (step/group) run in and never torqued.
     customers: [
       { who: 'The mail carrier', dmg: 'tierodL', says: 'It pulls to the left and the steering wheel sits crooked when I am going straight. Started after I clipped a kerb.' },
+      { who: 'A plumber', bench: 'b10/exh-l', bill: 120, says: 'Ticks like a sewing machine when it is cold, loudest on the driver side, and goes quiet once it is hot. I had the manifolds off for a broken stud.' },
+      { who: 'A college kid', dmg: 'wheelF', says: 'Above thirty the steering wheel shakes so hard my hands go numb. The seat is calm. Below thirty it is fine.' },
       { who: 'A rancher', dmg: 'tailpipe', says: 'No power at all since I backed into a stump. Runs hot, sounds like it is holding its breath.' },
-      { who: 'A college kid', dmg: 'wheelF', says: 'Above thirty it shakes so hard the mirror is useless. Below that it is fine.' },
+      { who: 'A hot-rodder', bench: 'b5/intake', bill: 180, says: 'The idle hunts up and down and there is a hiss from the top of the engine. It ran fine before I swapped the intake.' },
+      { who: 'A surveyor', dmg: 'ujoint', says: 'It clunks when I drop it into Drive, and there is a buzz in the floor when I accelerate that eases off when I lift.' },
       { who: 'The vet', dmg: 'radiator', says: 'The needle is in the red inside two miles, and there is a green puddle under the front every morning.' },
+      { who: 'A farmer', bench: 'b1/drain', bill: 60, says: 'One drip, same spot on the floor every night, dead centre under the engine. I changed the oil last week.' },
       { who: 'A fishing guide', dmg: 'tank', says: 'The garage stinks of gas and the gauge drops overnight with the key in my pocket.' },
-      { who: "Dusty's cousin", dmg: 'tierodR', says: 'Wants to go right all the time. I hold the wheel a quarter turn left to keep it on the road.' }
+      { who: 'A roofer', bench: 'b8/pump', bill: 140, says: 'It loses coolant, and there is an orange crust running down the front of the block. New water pump went on last month.' },
+      { who: 'A school bus driver', dmg: 'axleR', says: 'A shake I feel in the seat, not the steering wheel. It comes and goes with road speed whether I am on the gas or coasting, and one rear tire is wearing in patches.' },
+      { who: 'A kid with his first truck', bench: 'b9/plugs', bill: 90, says: 'I changed my own spark plugs. Now it chuffs and misses, and it never did before.' },
+      { who: "Dusty's cousin", dmg: 'tierodR', says: 'Wants to go right all the time. I hold the wheel a quarter turn left to keep it on the road.' },
+      { who: 'A welder', bench: 'b10/exh-r', bill: 120, says: 'A sharp tick from the passenger side for the first few minutes, then nothing. Smells of exhaust under the hood.' },
+      { who: 'A drag racer', bench: 'b7/pan', bill: 160, says: 'Oil along the bottom edge of the engine on both sides, wet all the way round. I had the pan off to look at the bearings.' }
     ],
     // Bought at the parts counter, fitted in the shop with the bolts, and felt on the road. groups: fasteners of step x1.
     upgrades: {
@@ -368,7 +379,8 @@
       tierodR: { job: 'tierod', part: 'steering', name: 'Tie rod bent, passenger side', effect: 'pull', dir: -1, sev: 'risk', minutes: 60, cost: 90,
         risk: 'The front wheels point different ways. It pulls right and the wheel sits crooked.' },
       wheelF: { job: 'wheel', part: 'wheels', name: 'Front wheel bent', effect: 'vibration', sev: 'risk', minutes: 30, cost: 120, risk: 'A bent rim shakes the whole Jeep above thirty.' },
-      axleR: { part: 'raxle', name: 'Rear axle shaft bent', effect: 'vibration', sev: 'risk', minutes: 180, cost: 250, risk: 'The wheel wobbles on a bent shaft. It shakes, and the bearing and seal do not last.' },
+      ujoint: { job: 'ujoint', part: 'rshaft', name: 'Rear U-joint worn out', effect: 'vibration', sev: 'risk', minutes: 60, cost: 110, risk: 'It clunks taking up drive and buzzes under power. Left alone, the driveshaft comes off the yoke.' },
+      axleR: { job: 'axle', part: 'raxle', name: 'Rear axle shaft bent', effect: 'vibration', sev: 'risk', minutes: 180, cost: 250, risk: 'The wheel wobbles on a bent shaft. It shakes, and the bearing and seal do not last.' },
       tailpipe: { job: 'pipe', part: 'exh', name: 'Tailpipe crushed shut', effect: 'limp', sev: 'risk', minutes: 45, cost: 40, risk: 'The engine cannot breathe out. No power, and it runs hot.' },
       tank: { job: 'tank', part: 'tank', name: 'Fuel tank split at the seam', effect: 'fire', sev: 'danger', minutes: 180, cost: 320, risk: 'It drips fuel under a hot exhaust.' },
       shaft: { part: 'rshaft', name: 'Rear driveshaft bent, U-joints destroyed', effect: 'nomove', sev: 'stop', minutes: 150, cost: 220,

@@ -35,6 +35,8 @@
   var TIE = [{ group: 'tienuts', place: [row([43, 14, -24], [0, 0, 48], [0, 1, 0], 2)] }, { group: 'tieclamp', place: [row([43, 13.9, -15], [0, 0, 3], [0, 1, 0], 2)] }];
   var LUGS = [{ group: 'lugs', tight: true, place: [{ c: [46.5, 15.5, -35.5], r: 2.3, n: [0, 0, -1], count: 5 }] }];
   var RADFIX = [{ group: 'radfix', place: [row([65.4, 47, -10], [0, 0, 4], [0, 1, 0], 6)] }];
+  var UJ = [{ group: 'ujstraps', place: [row([-39.9, 13.6, -1.3], [0, 0, 2.6], [0, -1, 0], 2), row([-38.1, 13.6, -1.3], [0, 0, 2.6], [0, -1, 0], 2)] }];
+  var AXC = [{ group: 'axlecover', place: [{ c: [-51.1, 15.5, 0], r: 4.5, n: [-1, 0, 0], count: 10 }] }];
   var PIPE = [{ group: 'pipeclamp', place: [row([-39, 15.5, 11.2], [0, 0, 1.6], [0, -1, 0], 2)] }];
   var TANK = [{ group: 'tankskid', place: [row([-62, 17, -11], [0, 0, 22], [0, -1, 0], 2), row([-52, 17, -11], [0, 0, 22], [0, -1, 0], 2)] }, { group: 'tankstrap', place: [row([-57, 17, -6], [0, 0, 12], [0, -1, 0], 2)] }];
   var BUMP = [{ group: 'bumper', tight: true, place: [row([77.4, 23, -15], [0, 0, 4], [1, 0, 0], 2), row([77.4, 23, 11], [0, 0, 4], [1, 0, 0], 2)] }];
@@ -106,6 +108,10 @@
     fix('wheel', 'fit', 'Replacement front wheel', 'Run every nut in by hand first, then the star pattern.', [cyl([46.5, 15.5, -34.9], 8.4, 0.9, 'z', C.alu)], LUGS),
     fix('rad', 'strip', 'Holed radiator', 'Pushed back into the fan. The core is split.', [box([65.4, 38, 0], [0.9, 17, 23], C.bent)], RADFIX),
     fix('rad', 'fit', 'New radiator', 'Six bolts into clips, in inch-pounds.', [box([65.4, 38, 0], [0.9, 17, 23], C.alu)], RADFIX),
+    fix('ujoint', 'strip', 'Worn rear U-joint', 'The cross that lets the driveshaft bend at the axle. Its bearings are dry and loose.', [cyl([-39, 15.2, 0], 1.7, 3.4, 'z', C.bent), cyl([-39, 15.2, 0], 1.7, 3.4, 'y', C.bent)], UJ),
+    fix('ujoint', 'fit', 'New rear U-joint', 'Seat the caps square in the yoke, then bring the strap bolts up evenly.', [cyl([-39, 15.2, 0], 1.7, 3.4, 'z', C.alu), cyl([-39, 15.2, 0], 1.7, 3.4, 'y', C.alu)], UJ),
+    fix('axle', 'strip', 'Bent rear axle shaft', 'It carries the wheel and turns it. Bent, the wheel wobbles on it.', [tube([-46.5, 15.5, 2], [-45.6, 15.1, 27], 1.1, C.bent)], AXC),
+    fix('axle', 'fit', 'New rear axle shaft', 'Slide it in through the seal without nicking it, C-clip on, then the cover.', [tube([-46.5, 15.5, 2], [-46.5, 15.5, 27], 1.1, C.alu)], AXC),
     fix('pipe', 'strip', 'Crushed tailpipe', 'Flattened shut. The engine cannot breathe out through it.', [tube([-38, 17, 12], [-58, 15, 13], 1.3, C.bent), tube([-58, 15, 13], [-70, 11.5, 16], 1.3, C.bent)], PIPE),
     fix('pipe', 'fit', 'New tailpipe', 'Slip it over the muffler outlet and bring the clamp up evenly.', [tube([-38, 17, 12], [-72, 17, 13], 1.3, C.alu)], PIPE),
     fix('tank', 'strip', 'Split fuel tank and skid plate', 'The skid plate is what holds the tank up. Support it before the last nut.', [box([-57, 17.4, 0], [11, 0.9, 26], C.bent, [0, 0, 5])], TANK),

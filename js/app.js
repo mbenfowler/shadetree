@@ -62,7 +62,20 @@
   function bay() { state = home.cust && home.cust.car ? (home.cust.car = adopt(home.cust.car) || fresh()) : home; }
   bay();
   function custOffer() { var list = D.drive.customers || []; return list.length ? list[(home.custDone || 0) % list.length] : null; }
-  function custBill(c) { var def = D.drive.damage[c.dmg]; return def.cost + ((D.drive.repairs[def.job] || {}).part || 0); }
+  function custBill(c) { if (c.bench) return c.bill; var def = D.drive.damage[c.dmg]; return def.cost + ((D.drive.repairs[def.job] || {}).part || 0); }
+  // The joint a bench job turns on: { step, g (the fastener group), bolts }.
+  function custJoint(c) {
+    var a = c.bench.split('/'), step = E.activeSteps(E.buildContext(c.car.profile, D), D.steps).filter(function (s) { return s.id === a[0]; })[0];
+    var g = step && step.fasteners.filter(function (f) { return f.id === a[1]; })[0];
+    return g ? { step: a[0], g: g, bolts: ((c.car.bolts || {})[a[0]] || {})[a[1]] || [] } : null;
+  }
+  // Is the customer's fault fixed? Truck: the damage is gone. Engine: the cause is known and every fastener of the joint is right.
+  function custFixed() {
+    var c = home.cust;
+    if (!c.bench) return !c.car.damage[c.dmg];
+    var j = custJoint(c);
+    return !!j && !!(c.car.symptoms[0] || {}).solved && j.bolts.length === j.g.qty && j.bolts.every(function (b) { return b.s === 'in' && b.log.length; }) && !E.evaluateGroup(j.g, j.bolts).length;
+  }
   // Your share of the bill: 10% for being there, up to 40% for finding it yourself (10 less a wrong guess, none if told), 50% for doing the repair yourself.
   function custShare(c, byWalt) {
     var s = (c.car.symptoms || [])[0] || {}, diag = s.told ? 0 : Math.max(0, 40 - 10 * (c.wrong || 0));
@@ -554,7 +567,7 @@
       var fin = E.jobsFinish(D, state);
       if (fin) { state.jobs = fin.jobs; state.bolts = fin.bolts; state.damage = fin.damage; clearJobParts(); fin.fitted.forEach(function (u) { state.upgrades[u] = 'fitted'; }); r.jobDone = (fin.fitted.length ? 'Fitted: ' : 'Repaired: ') + fin.names.join(' and ') + (fin.fitted.length ? '. It will drive differently now.' : '. Done by the book.'); }
     }
-    if (fin && home.cust && state !== home && !state.damage[home.cust.dmg]) r.cust = custSettle(false);
+    if (home.cust && state !== home && (home.cust.bench || fin) && custFixed()) r.cust = custSettle(false);
     save();
     return r;
   }
@@ -642,17 +655,33 @@
     // Customer work. cust(): what is on offer, or what is in the bay. custDo: take | back.
     cust: function () {
       var c = home.cust, o = c ? null : custOffer();
-      return { active: c ? { who: c.who, says: c.says, bill: custBill(c), share: custShare(c, false) } : null,
-        offer: o ? { who: o.who, says: o.says, bill: custBill(o) } : null, done: home.custDone || 0, earned: home.custEarned || 0 };
+      var j = c && c.bench ? custJoint(c) : null;
+      return { active: c ? { who: c.who, says: c.says, bill: custBill(c), share: custShare(c, false), bench: c.bench || null,
+          joint: j ? { name: j.g.name, qty: j.g.qty, left: j.bolts.filter(function (b) { return !b.log.length; }).length } : null } : null,
+        offer: o ? { who: o.who, says: o.says, bill: custBill(o), bench: !!o.bench } : null, done: home.custDone || 0, earned: home.custEarned || 0 };
     },
     custDo: function (what) {
       if (what === 'take' && !home.cust) {
         var o = custOffer(); if (!o) return null;
-        var car = fresh(), def = D.drive.damage[o.dmg];
-        car.level = home.level; car.smart = home.smart; car.damage[o.dmg] = { level: 1 };
-        car.symptoms = [{ symptom: o.says, part: def.part, cause: def.name, solved: false, told: false }];
-        home.cust = { who: o.who, says: o.says, dmg: o.dmg, wrong: 0, car: car }; state = car;
+        var car = fresh(), c = { who: o.who, says: o.says, wrong: 0, car: car };
+        car.level = home.level; car.smart = home.smart;
+        if (o.bench) {
+          c.bench = o.bench; c.bill = o.bill;
+          var j = custJoint(c), a = o.bench.split('/'), cx = E.buildContext(car.profile, D), bolts = [], i;
+          if (!j) return null;
+          for (i = 0; i < j.g.qty; i++) bolts.push({ s: 'in', log: [], k: [], oil: false, oilAt: 0, heat: false, prep: !!j.g.prep, hand: true, dmg: null });   // run in, never torqued
+          car.bolts[a[0]] = {}; car.bolts[a[0]][a[1]] = bolts;
+          var host = D.modelParts.filter(function (p) { return p.scene === 'bench' && E.matches(p.when, cx) && (p.bolts || []).some(function (s) { return s.step === a[0] && s.group === a[1]; }); })[0];
+          if (!host) return null;
+          car.symptoms = [{ symptom: o.says, part: host.id, cause: j.g.name + ': run in and never torqued', solved: false, told: false }];
+        } else {
+          c.dmg = o.dmg; car.damage[o.dmg] = { level: 1 };
+          var item = E.damageList(E.buildContext(car.profile, D), D, car)[0];
+          car.symptoms = [{ symptom: o.says, part: item.part, cause: item.name, solved: false, told: false }];
+        }
+        home.cust = c; state = car;
       } else if (what === 'back' && home.cust) { home.cust = null; state = home; }
+      else if (what === 'walt' && home.cust && (home.cust.car.symptoms[0] || {}).solved) { var paid = custSettle(true); ui.open = {}; ui.errors = {}; save(); return paid; }
       else return null;
       ui.open = {}; ui.errors = {}; save();
       return true;

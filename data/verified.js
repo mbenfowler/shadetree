@@ -39,7 +39,9 @@
     {"kind":"fastener","key":"x1/shockR","torque":"74 lb-ft","source":"1998 TJ service manual, p. 2-13 (rear shock lower nut, 100 N·m)","by":"","date":"2026-12-16"},
     {"kind":"fastener","key":"x1/lugs20","torque":"100 lb-ft","size":"1/2-20","source":"1998 TJ service manual, p. 22-10 (115 to 156 N·m, 85 to 115 lb-ft); 100 is the middle of the range","by":"","date":"2026-12-16"},
     {"kind":"fastener","key":"x1/diffF","torque":"30 lb-ft","source":"1998 TJ service manual, p. 3-37 (cover bolts, 41 N·m); the number of bolts is not stated","by":"","date":"2026-12-16"},
-    {"kind":"fastener","key":"x1/diffR","torque":"30 lb-ft","source":"1998 TJ service manual, rear axle section (cover bolts, 41 N·m); the number of bolts is not stated","by":"","date":"2026-12-16"}
+    {"kind":"fastener","key":"x1/diffR","torque":"30 lb-ft","source":"1998 TJ service manual, rear axle section (cover bolts, 41 N·m); the number of bolts is not stated","by":"","date":"2026-12-16"},
+    {"kind":"fastener","key":"x1/ujstraps","torque":"170 in-lb","source":"1998 TJ service manual, p. 21-43 (propeller shaft U-joint clamp bolts, 19 N·m)","by":"","date":"2026-12-16"},
+    {"kind":"fastener","key":"x1/axlecover","torque":"30 lb-ft","source":"1998 TJ service manual, p. 3-37 (differential cover bolts, 41 N·m); the number of bolts is not stated","by":"","date":"2026-12-16"}
   ];
   // END FINDINGS
   root.SwapData = root.SwapData || {};
