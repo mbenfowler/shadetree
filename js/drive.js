@@ -68,7 +68,7 @@ window.ShadetreeDrive = (function () {
     mask = mask * mask * (3 - 2 * mask);
     var h = t < 232 ? 0 : t < 252 ? (t - 232) * 0.12 : t < 266 ? 2.4 + (t - 252) * 0.55 : 10.1;
     var shelf = clamp((t - 233) / 3, 0, 1) * clamp((252 - t) / 3, 0, 1);         // the off-camber shelf: the ground leans hard to one side
-    return (h + (x - p.x) * 0.34 * shelf) * mask - pondAt(x, z) + notchRock(x, z);
+    return Math.max(0, (h + (x - p.x) * 0.34 * shelf) * mask) - pondAt(x, z) + notchRock(x, z);   // never below the flat ground around it, or the Jeep sinks out of sight
   }
   function waterDepth(x, z) { return inside(NOTCH, x, z) ? pondAt(x, z) : inside(CREEK, x, z) ? 0.38 * Math.sin(Math.PI * (z - CREEK.z0) / (CREEK.z1 - CREEK.z0)) : 0; }
   // Day, dusk, night, and a foggy dawn. dark: how much the lamps matter.
@@ -208,8 +208,7 @@ window.ShadetreeDrive = (function () {
   }
   function ground(x, z) {
     if (inside(NOTCH, x, z)) return notchAt(x, z);
-    if (Math.abs(x - 50) > 330 || Math.abs(z + 90) > 250) return bigHill(x, z);
-    if (!inside(PATCH, x, z)) return jumpAt(x, z) + rockAt(x, z) - (inside(CREEK, x, z) ? 0.38 * Math.sin(Math.PI * (z - CREEK.z0) / (CREEK.z1 - CREEK.z0)) : 0);
+    if (!inside(PATCH, x, z)) return bigHill(x, z) + jumpAt(x, z) + rockAt(x, z) - (inside(CREEK, x, z) ? 0.38 * Math.sin(Math.PI * (z - CREEK.z0) / (CREEK.z1 - CREEK.z0)) : 0);
     var dx = x - HILL.x, dz = z - HILL.z;
     return HILL.h * Math.exp(-(dx * dx + dz * dz) / (2 * HILL.s * HILL.s)) + ledgeAt(x, z);
   }
@@ -424,7 +423,7 @@ window.ShadetreeDrive = (function () {
     }
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.computeVertexNormals();
-    sc.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true })));
+    var nm = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true })); nm.position.set(cx, 0, cz); sc.add(nm);   // the heights were worked out for the Notch: put the ground there too
     NROCKS.forEach(function (k) { var m = new THREE.Mesh(new THREE.SphereGeometry(k.r, 7, 5), mat(r() < 0.5 ? 0x77746c : 0x8a867b)); m.scale.y = k.h / k.r; m.position.set(k.x, 0, k.z); m.rotation.y = r() * 3; sc.add(m); });
     for (var z2 = -176; z2 > -204; z2 -= 2.4) [-1, 1].forEach(function (s) {       // walls of boulders: the garden cannot be driven round
       var bx = nearPath(NPATH, -70, z2).x + s * (7 + r() * 0.8), rr = 1.1 + r() * 0.5, m = new THREE.Mesh(new THREE.SphereGeometry(rr, 7, 5), mat(0x6c6a63));
