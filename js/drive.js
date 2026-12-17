@@ -13,7 +13,7 @@ window.ShadetreeDrive = (function () {
   var TASKS = [['out', 'Out of the yard without hitting anything'], ['speed', 'Reach 45 mph on the straight'], ['stop', 'Stop inside the box at the stop line'],
     ['bends', 'Stay on the road through both bends'], ['bump', 'Cross the speed bump at 15 mph or less'], ['home', 'Back into the garage and stop']];
   var TRAILTASKS = [['summit', 'Reach the flag at the top of the hill'], ['ledge', 'Climb the rock ledge'], ['back', 'Back onto the road']];
-  var KEYS = { ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ' ': 'hand', Shift: 'soft', h: 'horn' };
+  var KEYS = { ArrowUp: 'up', w: 'up', ArrowDown: 'down', s: 'down', ArrowLeft: 'left', a: 'left', ArrowRight: 'right', d: 'right', ' ': 'boost', x: 'hand', Shift: 'soft', h: 'horn' };
   // The trail leaves the near straight to the left, climbs the hill in the infield, drops to a rock ledge and comes back to the road.
   var TRAIL = [[60, 41], [58, 28], [44, 12], [25, 0], [8, -8], [-8, -8], [-26, -8], [-36, 6], [-40, 25], [-40, 41]];
   var HILL = { x: 25, z: 0, h: 6, s: 11 }, LEDGE = { x0: -22, x1: -10, z0: -12.5, z1: -3.5, h: 0.55 }, PATCH = { x0: -50, x1: 75, z0: -41, z1: 41 };
@@ -942,20 +942,20 @@ window.ShadetreeDrive = (function () {
       '<div><span class="k">mph</span><span class="v big" data-g="mph">0</span></div><div><span class="k">RPM</span><span class="v" data-g="rpm">0</span></div>' +
       '<div><span class="k">Gear</span><span class="v" data-g="gear">D</span></div><div><span class="k">Oil psi</span><span class="v" data-g="oil">0</span></div>' +
       '<div><span class="k">Coolant &deg;F</span><span class="v" data-g="temp">0</span></div>' +
-      '<div class="lamps"><span class="lamp" data-g="cel">CHECK ENGINE</span><span class="lamp" data-g="oillamp">OIL</span><span class="lamp" data-g="lowlamp">4-LO</span></div></div>' +
+      '<div class="lamps"><span class="lamp" data-g="cel">CHECK ENGINE</span><span class="lamp" data-g="oillamp">OIL</span><span class="lamp" data-g="lowlamp">4-LO</span><span class="lamp" data-g="boostlamp"></span></div></div>' +
       '<p class="drv-status" data-g="status" role="status"></p><p class="drv-radio"><button type="button" data-d="radioprev" aria-label="Previous station">&#9664;</button><span data-g="radio"></span><button type="button" data-d="radionext" aria-label="Next station">&#9654;</button><button type="button" data-d="radiotoggle">On / off</button></p></div>' +
-      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; Space handbrake' + (CARDEF.lowRange === false ? '' : ' &middot; L low range') + ' &middot; E winch &middot; F lights &middot; M weather &middot; G race &middot; J jump-off &middot; I ignition &middot; H horn &middot; R radio &middot; N time of day &middot; Enter CB &middot; V talk &middot; C camera &middot; B back on the road &middot; Esc end</div>' +
+      '<div class="drv-keys">W &uarr; gas &middot; S &darr; brake, then reverse &middot; A D &larr; &rarr; steer &middot; Shift light foot &middot; X handbrake' + (o.free ? ' &middot; Space boost' : '') + (CARDEF.lowRange === false ? '' : ' &middot; L low range') + ' &middot; E winch &middot; F lights &middot; M weather &middot; G race &middot; J jump-off &middot; I ignition &middot; H horn &middot; R radio &middot; N time of day &middot; Enter CB &middot; V talk &middot; C camera &middot; B back on the road &middot; Esc end</div>' +
       '<div class="drv-cb card" style="display:none"><div class="who sub"></div><div class="log"></div><input type="text" maxlength="140" placeholder="CB: Enter, type, Enter. Hold V to speak." aria-label="CB message"></div>' +
       '<div class="drv-place"></div><div class="drv-result"></div></div>';
     host.querySelector('.drv-canvas').appendChild(W.renderer.domElement);
     G.el = {};
-    ['mph', 'rpm', 'gear', 'oil', 'temp', 'cel', 'oillamp', 'lowlamp', 'status', 'radio'].forEach(function (k) { G.el[k] = host.querySelector('[data-g=' + k + ']'); });
+    ['mph', 'rpm', 'gear', 'oil', 'temp', 'cel', 'oillamp', 'lowlamp', 'boostlamp', 'status', 'radio'].forEach(function (k) { G.el[k] = host.querySelector('[data-g=' + k + ']'); });
     host.onclick = onClick;
     host.querySelector('.drv-cb input').addEventListener('keydown', cbInput);
     host.querySelector('.drv-cb input').addEventListener('focus', function () { if (G) G.keys = {}; });
     G.cbKey = ''; G.sentAt = -1;
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey); window.addEventListener('resize', resize);
-    G.carHit = {}; G.air = false; G.vy = 0; G.gy = 0; G.gvy = 0; G.gx = G.x; G.gz = G.z; G.airSlope = 0; G.airT = 0; G.jumped = {}; G.bestAir = 0; G.free = !!o.free; G.dark = 0; G.night = false; G.place = null; G.placeShut = null; G.placeSay = ''; G.wetUntil = 0; G.rockT = 0; G.been = {};
+    G.carHit = {}; G.nos = 1; G.nosOut = false; G.boosting = false; G.air = false; G.vy = 0; G.gy = 0; G.gvy = 0; G.gx = G.x; G.gz = G.z; G.airSlope = 0; G.airT = 0; G.jumped = {}; G.bestAir = 0; G.free = !!o.free; G.dark = 0; G.night = false; G.place = null; G.placeShut = null; G.placeSay = ''; G.wetUntil = 0; G.rockT = 0; G.been = {};
     if (G.free) G.stage = 9;                                   // no test: none of the stages apply
     if (o.world) Object.keys(W.lots).forEach(function (id) { o.world.yard(id).lots.forEach(function (l) { W.lots[id][l.lot].paint.color.setHex(l.hex); }); });
     G.snd = o.sound ? startSound() : null;
@@ -1171,7 +1171,7 @@ window.ShadetreeDrive = (function () {
     var act = el.getAttribute('data-d');
     if (act === 'end') { if (!G.over) finish('ended'); }
     else if (/^place:/.test(act)) { var pa = act.split(':'); placeAct(pa[1], pa[2]); el.blur(); }
-    else if (/^radio/.test(act)) { radioKey(act.slice(5)); el.blur(); }   // blur, or Space would press the button instead of the handbrake
+    else if (/^radio/.test(act)) { radioKey(act.slice(5)); el.blur(); }   // blur, or Space would press the button instead of the boost
     else if (act === 'why') { G.showWhy = true; if (G.o.onReveal) G.o.onReveal(); showResult(); }
     else if (act === 'back') { var o = G.o; stop(); if (o.onClose) o.onClose(); }
   }
@@ -1243,7 +1243,7 @@ window.ShadetreeDrive = (function () {
     if (!best) { status('Nothing solid within reach of the line.' + (G.rolled ? ' B calls for a push.' : ''), 'warn'); return; }
     G.winch = best;
     if (G.rolled) { G.righting = 2.6; status('Hooked. Pulling it back over.', ''); return; }
-    status(best.id ? 'Hooked to ' + best.name + '. Winding in. Hold Space and it is them that moves.' : 'Hooked. Winding in. E lets go.', '');
+    status(best.id ? 'Hooked to ' + best.name + '. Winding in. Hold X and it is them that moves.' : 'Hooked. Winding in. E lets go.', '');
   }
   function hauled(tx, tz, dt) {                                // dragged by a line towards a point: slowly, nose first, and up out of the mud
     var f = fwd(), bx = G.x + f.x * 1.9, bz = G.z + f.z * 1.9, d = Math.hypot(tx - bx, tz - bz);
@@ -1480,6 +1480,11 @@ window.ShadetreeDrive = (function () {
     if (running && !G.drive && thr > 0.3 && acc('nomove', true) > 1.5) incident(has('nomove') ? 'nomove' : G.order[G.order.length - 1] || 'nomove', 'note');
     a -= 9.81 * slope;
     if (G.air) a = 0;                                          // nothing to push against
+    // boost: a bottle on a button, for playing in the sandbox. About three seconds of it, then it has to refill. It shoves regardless of grip, and a little in the air.
+    if (G.nos <= 0) G.nosOut = true; else if (G.nos > 0.25) G.nosOut = false;
+    G.boosting = !!k.boost && G.free && running && G.drive && G.dir > 0 && !G.nosOut && speed < 50;
+    if (G.boosting) { a = G.air ? 4 : Math.max(a, 0) + 12; G.nos = Math.max(0, G.nos - dt / 3); once('boost', function () { tell('That is not in any manual. Point it at something first.'); }); }
+    else if (!k.boost) G.nos = Math.min(1, G.nos + dt / 8);
     G.v += a * dt;
     // mud: sit and spin and it digs itself in; keep moving and it does not
     if (surf === 'mud') {
@@ -1860,6 +1865,7 @@ window.ShadetreeDrive = (function () {
       G.drip = 0;
       if (mud && (speed > 1.5 || G.spin)) { var sd = Math.random() < 0.5 ? 1 : -1; puff(G.x - f.x * 1.4 + f.z * sd * 0.9, G.y + 0.3, G.z - f.z * 1.4 - f.x * sd * 0.9, 0x4f3f2c, G.spin ? 0.6 : 0.4, 1.6, 0.7); }
       if (on && G.dmg.radiator && G.temp < 262) puff(hx, G.y + 1.0, hz, 0xf2f2f2, 0.35, 2, 1.2);
+      if (G.boosting) { puff(G.x - f.x * 2.2 - f.z * 0.5, G.y + 0.35, G.z - f.z * 2.2 + f.x * 0.5, Math.random() < 0.5 ? 0xff7a1a : 0x6fb8ff, 0.3, 0.6, 0.3); G.shake = Math.max(G.shake || 0, 0.35); }
       if (on && G.dmg.tailpipe && Math.random() < 0.6) puff(G.x - f.x * 1.9, G.y + 0.5, G.z - f.z * 1.9, 0x2a2a2a, 0.3, 1.2, 1);
       if (G.dmg.tailpipe && speed > 4 && !G.air && Math.random() < 0.5) puff(G.x - f.x * 1.9 - f.z * 0.5, G.y + 0.08, G.z - f.z * 1.9 + f.x * 0.5, 0xffd27a, 0.1, 0.5, 0.25);
       if (G.temp > 235 || (G.inc.coolantdump && G.inc.coolantdump.kind === 'broke') || (G.inc.overheat && G.inc.overheat.kind === 'broke')) puff(hx, G.y + 1.2, hz, 0xf2f2f2, 0.5, 2.2, 1.6);
@@ -1943,6 +1949,7 @@ window.ShadetreeDrive = (function () {
     put(e.cel, 'CHECK ENGINE', 'lamp' + (on && (G.tm.cel || 0) > 2.5 ? ' on' : ''));
     put(e.oillamp, 'OIL', 'lamp' + (!dead && (G.eng === 'crank' || (on && G.psi < 12)) ? ' on red' : ''));
     put(e.lowlamp, CARDEF.lowRange === false ? '' : '4-LO', 'lamp' + (G.low ? ' on' : ''));
+    put(e.boostlamp, G.free ? 'BOOST ' + Math.round(G.nos * 100) + '%' : '', 'lamp' + (G.boosting ? ' on red' : G.nosOut ? '' : ' on'));
     if (G.status && G.t > G.status.until) G.status = null;
     if (G.say && G.t > G.say.until && !G.over) G.say = null;
     var hint = G.eng === 'crank' ? 'Cranking…' : G.eng === 'off' ? 'Engine off. Press I to start it.' : !G.over && G.started && (G.eng === 'dead' || !G.drive) ? 'Going nowhere. Press Esc to end the drive.' : '';
